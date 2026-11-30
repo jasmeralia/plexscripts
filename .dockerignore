@@ -7,4 +7,3 @@ htmlcov
 .mypy_cache
 .pytest_cache
 .ruff_cache
-reference/legacy-python/__pycache__

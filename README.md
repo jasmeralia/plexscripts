@@ -910,7 +910,7 @@ bash scripts/mass_process.sh
 
 `reference/` is for local runtime data, writer lists, logs, and notes. Files such as `reference/*.txt`, `reference/*.log`, `reference/*.md`, and `reference/*.json` are ignored by git.
 
-`reference/legacy-python/` contains the archived pre-refactor Python scripts for comparison.
+The pre-refactor Python scripts have been removed; batch processing uses the `plexadm` CLI.
 
 ## Naming Scheme
 
