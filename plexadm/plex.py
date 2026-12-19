@@ -133,7 +133,7 @@ def _section_scan_activity_ids(server: Any, section: Any) -> set[str]:
         if section_id is not None:
             if str(section_id) == str(section.key):
                 matches.add(activity.uuid)
-        elif activity.subtitle == section.title:
+        elif getattr(activity, "subtitle", None) == section.title:
             matches.add(activity.uuid)
     return matches
 
