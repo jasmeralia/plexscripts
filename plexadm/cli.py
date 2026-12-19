@@ -43,6 +43,7 @@ from plexadm.plex import (
     remove_writer,
     rename_collection,
     rename_title,
+    scan_library,
     set_studio,
     update_smart_collection_filters,
 )
@@ -146,6 +147,17 @@ def build_context(args: argparse.Namespace) -> PlexContext:
 def refresh_completion_cache(args: argparse.Namespace) -> int:
     path = write_completion_cache(build_context(args))
     print(ok(f"Completion cache refreshed: {path}"))
+    return 0
+
+
+def scan_library_command(args: argparse.Namespace) -> int:
+    ctx = build_context(args)
+    if args.dry_run:
+        print(info(f"Would scan Plex library section '{ctx.section.title}' (dry run)."))
+        return 0
+    print(info(f"Scanning Plex library section '{ctx.section.title}'..."))
+    scan_library(ctx)
+    print(ok("Plex library scan complete."))
     return 0
 
 
@@ -1567,12 +1579,35 @@ def build_parser() -> argparse.ArgumentParser:
     _build_fixnames_commands(sub)
     _build_tools_commands(sub)
     _build_top_command(sub)
+    _build_library_commands(sub)
     _build_stash_commands(sub)
     _build_inventory_commands(sub)
     _build_completion_commands(sub)
 
     _attach_dynamic_completers(parser)
     return parser
+
+
+def _build_library_commands(sub: Any) -> None:
+    library_parser = _make_sub(
+        sub,
+        "library",
+        help="Scan and manage the configured Plex library.",
+        description="Commands for the configured Plex library section.",
+        epilog="Example:\n  plexadm library scan",
+    )
+    library_sub = _add_subparsers(library_parser, dest="library_command", title="library subcommands")
+    scan_parser = _make_sub(
+        library_sub,
+        "scan",
+        help="Start a library scan and wait for it to finish.",
+        description=(
+            "Trigger a scan of the configured Plex library section and wait until that scan's\n"
+            "server activity completes."
+        ),
+        epilog="Example:\n  plexadm library scan",
+    )
+    set_func(scan_parser, scan_library_command)
 
 
 def _build_watch_commands(sub: Any) -> None:

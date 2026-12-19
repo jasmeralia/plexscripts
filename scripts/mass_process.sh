@@ -5,6 +5,14 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REFERENCE_DIR=${PLEXADM_REFERENCE_DIR:-/usr/local/share/plexadm/reference}
 START_DATE=$(date)
 
+# Scan Plex's configured library and wait for that scan to complete. Then allow Plex
+# five minutes to analyze any newly discovered media before the processing steps.
+date; time "$PLEXADM" library scan
+case "${PLEXADM_DRY_RUN,,}" in
+  1|true|yes|on) ;;
+  *) date; time sleep 300 ;;
+esac
+
 # First, set all the writers from the titles
 date; time "$PLEXADM" writers set-and-sync
 
