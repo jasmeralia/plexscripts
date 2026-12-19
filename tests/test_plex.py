@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -8,6 +9,8 @@ import pytest
 from plexadm.audit import AuditEvent
 from plexadm.plex import (
     LOCKED_COLLECTION,
+    PlexContext,
+    _section_scan_activity_ids,
     add_items,
     add_writer,
     create_collection,
@@ -19,6 +22,7 @@ from plexadm.plex import (
     remove_writer,
     rename_collection,
     rename_title,
+    scan_library,
     set_studio,
     update_smart_collection_filters,
 )
@@ -52,6 +56,132 @@ def _collection(title: str = "01: Category: Test") -> SimpleNamespace:
         editSortTitle=MagicMock(),
         delete=MagicMock(),
     )
+
+
+class TestScanLibrary:
+    def _context(
+        self, *, activity_header: str | None, activities: list[list[object]], refreshing: list[bool]
+    ) -> PlexContext:
+        section = SimpleNamespace(key=3, title="Movies", refreshing=False)
+        section.reload = MagicMock(side_effect=lambda: setattr(section, "refreshing", refreshing.pop(0)))
+        response = SimpleNamespace(
+            headers={} if activity_header is None else {"X-Plex-Activity": activity_header},
+            raise_for_status=MagicMock(),
+        )
+
+        class FakeServer(SimpleNamespace):
+            @property
+            def activities(self) -> list[object]:
+                return activities.pop(0)
+
+        server = FakeServer(
+            _session=SimpleNamespace(get=MagicMock(return_value=response)),
+            _headers=MagicMock(return_value={"Accept": "application/json"}),
+            _timeout=15,
+            url=MagicMock(return_value="http://plex/library/sections/3/refresh"),
+        )
+        return cast(PlexContext, SimpleNamespace(server=server, section=section))
+
+    def test_waits_for_response_activity_and_logs_scan(self, capsys: pytest.CaptureFixture[str]) -> None:
+        ctx = self._context(
+            activity_header="scan-1",
+            activities=[
+                [SimpleNamespace(uuid="scan-1", type="library.update.section")],
+                [SimpleNamespace(uuid="scan-1", type="library.update.section")],
+                [],
+            ],
+            refreshing=[False, False],
+        )
+
+        with patch("plexadm.plex.log_event") as mock_log:
+            scan_library(ctx, poll_interval=0)
+
+        cast(MagicMock, ctx.server._session.get).assert_called_once_with(
+            "http://plex/library/sections/3/refresh",
+            headers={"Accept": "application/json"},
+            timeout=15,
+        )
+        mock_log.assert_called_once_with(
+            AuditEvent(
+                action="library_scan",
+                title="Plex library scan",
+                details={"section": "Movies", "activity_id": "scan-1"},
+            )
+        )
+        assert "Waiting for Plex library scan" in capsys.readouterr().out
+
+    def test_falls_back_to_section_activity_without_response_header(self) -> None:
+        ctx = self._context(
+            activity_header=None,
+            activities=[
+                [
+                    SimpleNamespace(
+                        uuid="scan-1",
+                        type="library.update.section",
+                        _data=SimpleNamespace(attrib={"librarySectionID": "3"}),
+                    )
+                ],
+                [SimpleNamespace(uuid="scan-1", type="library.update.section")],
+                [SimpleNamespace(uuid="scan-1", type="library.update.section")],
+                [],
+            ],
+            refreshing=[True, False, False],
+        )
+        scan_library(ctx, poll_interval=0)
+
+    def test_waits_for_refreshing_flag_when_activity_cannot_be_matched(self) -> None:
+        ctx = self._context(
+            activity_header=None,
+            activities=[[], [], [], [], []],
+            refreshing=[True, True, False],
+        )
+
+        with patch("plexadm.plex.time.sleep") as sleep:
+            scan_library(ctx, poll_interval=0.25)
+
+        sleep.assert_called_with(0.25)
+
+    def test_waits_for_queued_scan_to_appear(self) -> None:
+        ctx = self._context(
+            activity_header=None,
+            activities=[
+                [],
+                [],
+                [],
+                [
+                    SimpleNamespace(
+                        uuid="scan-2",
+                        type="library.update.section",
+                        _data=SimpleNamespace(attrib={"librarySectionId": "3"}),
+                    )
+                ],
+                [SimpleNamespace(uuid="scan-2", type="library.update.section")],
+                [],
+            ],
+            refreshing=[False, True, False],
+        )
+
+        with patch("plexadm.plex.time.sleep") as sleep:
+            scan_library(ctx, poll_interval=0.5)
+
+        sleep.assert_called_with(0.5)
+
+    def test_activity_matching_uses_section_id_and_subtitle(self) -> None:
+        section = SimpleNamespace(key=3, title="Movies")
+        server = SimpleNamespace(
+            activities=[
+                SimpleNamespace(uuid="other-type", type="other"),
+                SimpleNamespace(
+                    uuid="wrong-section",
+                    type="library.update.section",
+                    _data=SimpleNamespace(attrib={"librarySectionID": "4"}),
+                    subtitle="Movies",
+                ),
+                SimpleNamespace(uuid="subtitle-match", type="library.update.section", subtitle="Movies"),
+            ]
+        )
+
+        assert _section_scan_activity_ids(server, section) == {"subtitle-match"}
 
 
 class TestMarkWatched:

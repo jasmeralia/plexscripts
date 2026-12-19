@@ -19,10 +19,11 @@ for venv_root in (repo_root / ".venv", installed_lib / ".venv"):
         sys.path.insert(0, str(venv_site))
         break
 
-sys.path.insert(0, str(repo_root))
-
 if installed_lib.exists():
     sys.path.insert(0, str(installed_lib))
+
+# Prefer the checkout's package when running this entry point from a source tree.
+sys.path.insert(0, str(repo_root))
 
 from plexadm.cli import main
 

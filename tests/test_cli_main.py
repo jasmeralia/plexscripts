@@ -41,6 +41,28 @@ class TestDryRunFlagHonorsEnvVar:
 
 
 class TestMainErrorAndInterruptLogging:
+    def test_library_scan_command_dry_run(self, capsys: pytest.CaptureFixture[str]) -> None:
+        args = argparse.Namespace(dry_run=True)
+        ctx = MagicMock()
+        ctx.section.title = "Movies"
+
+        with patch.object(cli, "build_context", return_value=ctx), patch.object(cli, "scan_library") as scan:
+            assert cli.scan_library_command(args) == 0
+
+        scan.assert_not_called()
+        assert "Would scan Plex library section 'Movies'" in capsys.readouterr().out
+
+    def test_library_scan_command_runs_scan(self, capsys: pytest.CaptureFixture[str]) -> None:
+        args = argparse.Namespace(dry_run=False)
+        ctx = MagicMock()
+        ctx.section.title = "Movies"
+
+        with patch.object(cli, "build_context", return_value=ctx), patch.object(cli, "scan_library") as scan:
+            assert cli.scan_library_command(args) == 0
+
+        scan.assert_called_once_with(ctx)
+        assert "Plex library scan complete." in capsys.readouterr().out
+
     def test_filesystem_command_without_config_reaches_dispatch(self, tmp_path: Path) -> None:
         audit._FAILURE_COUNT = 0
         source = tmp_path / "WriterOne_ExampleTitle_1920x1080_30fps.mp4"

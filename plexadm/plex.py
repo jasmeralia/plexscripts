@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable
 from typing import Any
 
@@ -62,6 +63,79 @@ class PlexContext:
             for video in videos:
                 reload_if_partial(video)
         return videos
+
+
+def scan_library(ctx: PlexContext, *, poll_interval: float = 5.0) -> None:
+    """Trigger a scan of the configured library section and wait for that scan to finish.
+
+    When available, use the X-Plex-Activity response header to track this request. Some
+    Plex versions omit it for library scans, so fall back to the section's active scan
+    activity and refreshing status.
+    """
+    server = ctx.server
+    previous_activity_ids = _library_update_activity_ids(server)
+    response = server._session.get(
+        server.url(f"/library/sections/{ctx.section.key}/refresh"),
+        headers=server._headers(),
+        timeout=server._timeout,
+    )
+    response.raise_for_status()
+    activity_id = response.headers.get("X-Plex-Activity")
+    log_event(
+        AuditEvent(
+            action="library_scan",
+            title="Plex library scan",
+            details={"section": str(ctx.section.title), "activity_id": activity_id},
+        )
+    )
+
+    print("Waiting for Plex library scan to complete...")
+    target_activity_ids = {activity_id} if activity_id else _section_scan_activity_ids(server, ctx.section)
+    if not target_activity_ids:
+        # Some Plex versions omit X-Plex-Activity from the scan response. In that case
+        # use the library's active scan activity, preferring one that appeared after our
+        # request and checking the section's refreshing flag as a final fallback.
+        current = _library_update_activity_ids(server)
+        target_activity_ids = current - previous_activity_ids
+        if not target_activity_ids:
+            target_activity_ids = current if len(current) == 1 else set()
+        ctx.section.reload()
+        if not target_activity_ids and not ctx.section.refreshing:
+            # Give a queued scan one polling interval to appear in Plex's activity/status API.
+            time.sleep(poll_interval)
+            current = _library_update_activity_ids(server)
+            target_activity_ids = _section_scan_activity_ids(server, ctx.section) or current - previous_activity_ids
+            if not target_activity_ids:
+                target_activity_ids = current if len(current) == 1 else set()
+            ctx.section.reload()
+
+    while True:
+        active_ids = _library_update_activity_ids(server)
+        ctx.section.reload()
+        scan_active = bool(target_activity_ids & active_ids) or bool(ctx.section.refreshing)
+        if not scan_active:
+            break
+        time.sleep(poll_interval)
+
+
+def _library_update_activity_ids(server: Any) -> set[str]:
+    return {activity.uuid for activity in server.activities if activity.type == "library.update.section"}
+
+
+def _section_scan_activity_ids(server: Any, section: Any) -> set[str]:
+    """Return active library-scan activity IDs associated with a section when possible."""
+    matches = set()
+    for activity in server.activities:
+        if activity.type != "library.update.section":
+            continue
+        attrs = getattr(getattr(activity, "_data", None), "attrib", {})
+        section_id = attrs.get("librarySectionID") or attrs.get("librarySectionId")
+        if section_id is not None:
+            if str(section_id) == str(section.key):
+                matches.add(activity.uuid)
+        elif getattr(activity, "subtitle", None) == section.title:
+            matches.add(activity.uuid)
+    return matches
 
 
 def reload_if_partial(item: Any, *, force: bool = False) -> Any:

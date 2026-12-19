@@ -49,7 +49,10 @@ the key only. When several Stash scenes match one Plex item, reconcile merges th
 non-plexadm custom fields can be combined without conflicting values; on conflict it leaves the
 scenes separate and writes the key to each scene.
 
-`scripts/mass_process.sh` runs a full reconcile after its Plex tagging steps, then runs
+`scripts/mass_process.sh` first runs `plexadm library scan`, which starts a scan of the
+configured Plex section and waits for that scan to finish. It then waits five minutes so Plex
+can analyze newly discovered media before continuing with its tagging steps. The script then
+runs a full reconcile after its Plex tagging steps, then runs
 `plexadm stash backfill-tags` against the refreshed Stash tags before updating review
 collections. Stash storage must be available whenever the full mass-processing script runs. If
 either Stash command fails, the script stops before subsequent backfill or review updates.
@@ -709,7 +712,7 @@ Set missing writers from titles, then create missing smart collections for studi
 plexadm writers set-and-sync
 ```
 
-This is the first step in `scripts/mass_process.sh`.
+This is an early step in `scripts/mass_process.sh`.
 
 ## Smart Collection Commands
 
