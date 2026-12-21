@@ -40,7 +40,7 @@ date; time "${SCRIPT_DIR}/set_unrated.sh"
 # Update the contents of the PPV collection
 date; time "${SCRIPT_DIR}/set_ppv.sh"
 
-date; time "$PLEXADM" collection sync-no-studio "00A: NO STUDIO"
+date; time "$PLEXADM" collection sync-no-studio "00A: 007 NO STUDIO"
 
 # Reconcile Plex metadata into Stash, then backfill Plex taxonomy from the refreshed Stash tags.
 # Reconcile's full scan and Clean require Stash storage to be available.
