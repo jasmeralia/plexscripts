@@ -11,6 +11,7 @@ from plexadm.config import PlexConfig, load_config
 from plexadm.console import warn
 
 LOCKED_COLLECTION = "99: LOCKED"
+NO_STUDIO_COLLECTION = "75: NO STUDIO"
 
 # Review collections that are always ordered by title, whether regular or smart.
 TITLE_SORTED_PREFIX = "77:"
@@ -26,7 +27,7 @@ LOCK_BYPASS_COLLECTIONS = frozenset(
         "01: Category: Short Videos",
         "01: Category: Vertical Video",
         "00C: Unrated",
-        "00A: NO STUDIO",
+        NO_STUDIO_COLLECTION,
         "01: Category: PPV",
     }
 )

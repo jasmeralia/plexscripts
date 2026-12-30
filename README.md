@@ -540,10 +540,10 @@ plexadm collection sync-unrated
 Add videos with empty studio and remove videos that now have a studio:
 
 ```bash
-plexadm collection sync-no-studio "00A: NO STUDIO"
+plexadm collection sync-no-studio "75: NO STUDIO"
 ```
 
-The default collection is `00A: NO STUDIO`:
+The default collection is `75: NO STUDIO`:
 
 ```bash
 plexadm collection sync-no-studio
