@@ -9,7 +9,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from plexadm.cli import EXCLUDED_COMPOSITION_COLLECTIONS, EXCLUDED_HAIR_COLLECTIONS, dry_run_note
+from plexadm.cli import (
+    EXCLUDED_COMPOSITION_COLLECTIONS,
+    EXCLUDED_HAIR_COLLECTIONS,
+    dry_run_note,
+    without_comp_conflicts,
+)
 from plexadm.comp_review import LESBIAN_COLLECTION
 from plexadm.config import load_config, load_logging_config
 from plexadm.console import info, ok, warn
@@ -2564,6 +2569,7 @@ def backfill_tags(args: Any) -> int:
     composition_added_by_collection: dict[str, int] = {}
     for tag, videos in sorted(additions.items()):
         collection = plex_ctx.collection(_tag_to_collection(tag))
+        videos = without_comp_conflicts(videos, _tag_to_collection(tag))
         added_count = add_items(collection, videos, dry_run=args.dry_run)
         composition_added_by_collection[tag] = added_count
         composition_added_count += added_count
@@ -2580,6 +2586,7 @@ def backfill_tags(args: Any) -> int:
     taxonomy_added_count = 0
     taxonomy_added_by_collection: dict[str, int] = {}
     for target, videos in sorted(taxonomy_additions.items()):
+        videos = without_comp_conflicts(videos, target)
         if target in existing_titles:
             collection = plex_ctx.collection(target)
             added_count = add_items(collection, videos, dry_run=args.dry_run)

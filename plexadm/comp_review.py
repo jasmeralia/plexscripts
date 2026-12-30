@@ -85,3 +85,11 @@ def conflict_pairs() -> list[ConflictPair]:
         for name in _LESBIAN_CONFLICTS
     ]
     return pairs
+
+
+def conflicting_collections(title: str) -> frozenset[str]:
+    """Every collection that contradicts membership in `title`."""
+    pairs = conflict_pairs()
+    return frozenset(
+        [pair.second for pair in pairs if pair.first == title] + [pair.first for pair in pairs if pair.second == title]
+    )

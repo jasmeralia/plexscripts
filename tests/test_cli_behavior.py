@@ -177,6 +177,63 @@ class TestCollectionHandlers:
         ctx.search.assert_called_once_with(filters=expected_filters, reload=True)
         add_items.assert_called_once_with(target, [result], dry_run=False)
 
+    @pytest.mark.parametrize(
+        ("handler", "handler_args"),
+        [
+            (cli.copy_studio, _args(studio="Example Studio", collection="01: Composition: FFM")),
+            (
+                cli.add_search_results,
+                _args(
+                    collection="01: Composition: FFM",
+                    pattern="ffm",
+                    exclude_collection=None,
+                    exclude_collection_prefix=None,
+                ),
+            ),
+        ],
+    )
+    def test_heuristic_rules_skip_videos_with_a_conflicting_composition(
+        self,
+        handler: Callable[[argparse.Namespace], int],
+        handler_args: argparse.Namespace,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        # Real bug found live: a studio rule re-added FFM to FFFM scenes right after FFM had
+        # been removed from them by hand.
+        target = SimpleNamespace(title="01: Composition: FFM")
+        conflicting = _video("Four Performers", collections=["01: Composition: FFFM"])
+        clean = _video("Three Performers", collections=["01: Activity: Lesbian"])
+        ctx = MagicMock()
+        ctx.collection.return_value = target
+        ctx.search.return_value = [conflicting, clean]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=1) as add_items,
+        ):
+            assert handler(handler_args) == 0
+
+        add_items.assert_called_once_with(target, [clean], dry_run=False)
+        assert "Not adding 'Four Performers' to '01: Composition: FFM'" in capsys.readouterr().out
+
+    def test_copy_collection_still_adds_over_a_conflicting_composition(self) -> None:
+        # Deliberate: Female Only copies into Lesbian even for Solo videos, so that the
+        # contradiction shows up in the comp review collections.
+        source = SimpleNamespace(title="01: Composition: Female Only")
+        target = SimpleNamespace(title="01: Activity: Lesbian")
+        solo = _video("Solo And Female Only", collections=["01: Composition: Solo"])
+        ctx = MagicMock()
+        ctx.collection.side_effect = lambda title: source if title == source.title else target
+        ctx.search.return_value = [solo]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=1) as add_items,
+        ):
+            assert cli.copy_collection(_args(source=source.title, target=target.title)) == 0
+
+        add_items.assert_called_once_with(target, [solo], dry_run=False)
+
     def test_remove_matching_titles_only_removes_current_members(self) -> None:
         collection = SimpleNamespace(title="Target")
         member = _video("Writer A - Remove Me")

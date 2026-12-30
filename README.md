@@ -676,6 +676,17 @@ girl-girl activity, so it can sit beside FFM, FFFM, Orgy, Reverse Gangbang and s
 `scripts/copy_collections.sh` copies FF Only and FFF+ into Female Only, then FF Only, FFF+ and
 Female Only into Lesbian. It also copies the all-female studios into Lesbian and Female Only.
 
+Rules that only guess from a studio, a title or a Stash tag (`collection copy-studio`,
+`collection add-search` and `stash backfill-tags`) skip a video that already holds something
+conflicting with the target (see below) and print a `Not adding ...` line. So removing a membership
+to resolve a conflict sticks, as long as the membership you keep is one that conflicts with it.
+`collection copy` is not guarded: it copies what a video is already tagged as, so a contradiction
+there is meant to show up for review.
+
+Plex rejects (HTTP 400) every addition to a regular collection that has stayed empty long enough
+for Plex to clean up the database tag behind it. plexadm recreates such a collection with the new
+items; it has no members to lose, but hand-set artwork or a summary would be.
+
 ## Composition Review Collections
 
 `77: Comp Review:` collections surface videos whose memberships contradict each other. All of them

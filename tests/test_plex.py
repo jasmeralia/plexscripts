@@ -5,6 +5,7 @@ from typing import cast
 from unittest.mock import MagicMock, patch
 
 import pytest
+from plexapi.exceptions import BadRequest
 
 from plexadm.audit import AuditEvent
 from plexadm.plex import (
@@ -935,3 +936,60 @@ class TestSetStudioAddWriterRenameCreate:
                 details={"filters": filters, "dry_run": True},
             ),
         ]
+
+
+class TestAddItemsToOrphanedCollection:
+    """Plex eventually deletes the tag behind an emptied regular collection, and from then on
+    answers every add to that collection with a 400. Real bug found live on a review collection.
+    """
+
+    @staticmethod
+    def _orphan(**overrides: object) -> MagicMock:
+        values: dict[str, object] = {"title": "00D: Review: Test", "smart": False, "childCount": 0, "collectionSort": 0}
+        values.update(overrides)
+        collection = MagicMock(**values)
+        collection.addItems.side_effect = BadRequest("(400) bad_request; http://plex/library/collections/1/items")
+        return collection
+
+    def test_recreates_the_empty_collection_with_the_items(self) -> None:
+        collection = self._orphan()
+        section = collection.section.return_value
+        video = _video()
+
+        with patch("plexadm.plex.log_event") as log_event:
+            assert add_items(collection, [video]) == 1
+
+        collection.delete.assert_called_once_with()
+        section.createCollection.assert_called_once_with(title="00D: Review: Test", items=[video])
+        section.createCollection.return_value.sortUpdate.assert_not_called()
+        actions = [c.args[0].action for c in log_event.call_args_list]
+        assert actions == ["delete_collection", "create_manual_collection", "add"]
+
+    def test_keeps_an_alphabetical_sort(self) -> None:
+        collection = self._orphan(collectionSort=1)
+        section = collection.section.return_value
+        section.createCollection.return_value.collectionSort = 0
+
+        with patch("plexadm.plex.log_event"):
+            add_items(collection, [_video()])
+
+        section.createCollection.return_value.sortUpdate.assert_called_once_with("alpha")
+
+    @pytest.mark.parametrize("overrides", [{"childCount": 3}, {"smart": True}])
+    def test_reraises_unless_the_collection_is_regular_and_empty(self, overrides: dict[str, object]) -> None:
+        collection = self._orphan(**overrides)
+
+        with patch("plexadm.plex.log_event") as log_event, pytest.raises(BadRequest):
+            add_items(collection, [_video()])
+
+        collection.delete.assert_not_called()
+        log_event.assert_not_called()
+
+    def test_reraises_errors_the_server_did_not_send(self) -> None:
+        collection = self._orphan()
+        collection.addItems.side_effect = BadRequest("Can not mix media types when building a collection")
+
+        with patch("plexadm.plex.log_event"), pytest.raises(BadRequest):
+            add_items(collection, [_video()])
+
+        collection.delete.assert_not_called()

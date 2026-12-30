@@ -24,6 +24,7 @@ from plexadm.comp_review import (
     LESBIAN_COLLECTION,
     composition_collection,
     conflict_pairs,
+    conflicting_collections,
 )
 from plexadm.completion import (
     complete_collections,
@@ -182,6 +183,24 @@ def video_has_exact_writer(video: Any, name: str) -> bool:
     return any(str(writer).lower() == name.lower() for writer in getattr(video, "writers", []) or [])
 
 
+def without_comp_conflicts(videos: list[Any], target: str) -> list[Any]:
+    """Drop videos already holding something that contradicts `target`.
+
+    For rules that only guess at a composition (a studio, a word in the title, a Stash tag): what a
+    video already has wins. Without this, a membership removed to resolve a comp review conflict is
+    added straight back on the next run.
+    """
+    conflicting = conflicting_collections(target)
+    kept = []
+    for video in videos:
+        clashes = sorted(collection_titles(video) & conflicting)
+        if clashes:
+            print(warn(f"Not adding '{video.title}' to '{target}' - it conflicts with '{', '.join(clashes)}'"))
+        else:
+            kept.append(video)
+    return kept
+
+
 def add_matching_titles(args: argparse.Namespace) -> int:
     ctx = build_context(args)
     collection = ctx.collection(args.collection)
@@ -218,6 +237,7 @@ def add_search_results(args: argparse.Namespace) -> int:
         results = [
             video for video in results if not any(title.startswith(prefixes) for title in collection_titles(video))
         ]
+    results = without_comp_conflicts(results, str(collection.title))
     for index, video in enumerate(results, 1):
         print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{collection.title}'"))
     added = add_items(collection, results, dry_run=args.dry_run)
@@ -307,7 +327,7 @@ def copy_studio(args: argparse.Namespace) -> int:
     ctx = build_context(args)
     target = ctx.collection(args.collection)
     filters = and_filter({"studio": args.studio}, not_in_collection(target.title))
-    results = ctx.search(filters=filters, reload=True)
+    results = without_comp_conflicts(ctx.search(filters=filters, reload=True), str(target.title))
     for index, video in enumerate(results, 1):
         print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{target.title}'"))
     added = add_items(target, results, dry_run=args.dry_run)

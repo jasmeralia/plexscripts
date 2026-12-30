@@ -9,6 +9,7 @@ from plexadm.comp_review import (
     ALL_CONFLICTS_COLLECTION,
     FFF_ORGY_REVIEW_COLLECTION,
     conflict_pairs,
+    conflicting_collections,
 )
 
 # The confirmed conflict matrix. Each row lists only the partners not already covered by an
@@ -128,6 +129,17 @@ class TestConflictPairs:
         assert len(pairs) == 99
         assert sum(pair.second == "01: Activity: Lesbian" for pair in pairs) == 6
         assert len({frozenset((pair.first, pair.second)) for pair in pairs}) == 99
+
+
+class TestConflictingCollections:
+    def test_looks_up_both_sides_of_each_pair(self) -> None:
+        assert "01: Composition: FFFM" in conflicting_collections("01: Composition: FFM")
+        assert "01: Composition: FFM" in conflicting_collections("01: Composition: FFFM")
+        assert "01: Composition: Solo" in conflicting_collections("01: Activity: Lesbian")
+        assert "01: Activity: Lesbian" not in conflicting_collections("01: Composition: FFM")
+
+    def test_is_empty_for_collections_outside_the_taxonomy(self) -> None:
+        assert conflicting_collections("01: Prop: Oil") == frozenset()
 
 
 class TestSyncCompConflicts:

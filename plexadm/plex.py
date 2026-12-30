@@ -4,6 +4,7 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
+from plexapi.exceptions import BadRequest
 from plexapi.server import PlexServer
 
 from plexadm.audit import AuditEvent, log_event
@@ -184,13 +185,38 @@ def _mutation_level_and_details(dry_run: bool, details: dict[str, Any]) -> tuple
     return "INFO", details
 
 
+def _add_to_collection(collection: Any, items: list[Any]) -> None:
+    """Add items, recreating the collection if Plex has orphaned it.
+
+    Real bug found live: Plex eventually deletes the database tag behind a regular collection that
+    has been emptied, and then rejects every add to it with a 400. It is not transient, so retrying
+    cannot help; a new collection of the same name gets a new tag. The collection is empty, so only
+    hand-set artwork, summary and the like are lost.
+    """
+    try:
+        collection.addItems(items)
+    except BadRequest as exc:
+        # plexapi also raises BadRequest without asking the server; those start with no status code.
+        if not str(exc).startswith("(400)"):
+            raise
+        collection.reload()
+        if collection.smart or collection.childCount:
+            raise
+        title = str(collection.title)
+        print(warn(f"Plex rejects additions to the empty collection '{title}' - recreating it"))
+        section = collection.section()
+        sorted_by_title = collection.collectionSort == _ALPHA_COLLECTION_SORT
+        delete_collection(collection)
+        create_collection(section, title=title, items=items, sort_by_title=sorted_by_title)
+
+
 def add_items(collection: Any, items: Iterable[Any], *, dry_run: bool = False) -> int:
     item_list = list(items)
     if str(collection.title) not in _LOCK_GUARD_EXEMPT:
         item_list = _drop_locked(item_list)
     if item_list:
         if not dry_run:
-            collection.addItems(item_list)
+            _add_to_collection(collection, item_list)
         level, details = _mutation_level_and_details(dry_run, {})
         for item in item_list:
             log_event(
@@ -402,7 +428,9 @@ def sort_collection_by_title(collection: Any, *, dry_run: bool = False) -> bool:
     return True
 
 
-def create_collection(section: Any, *, title: str, items: Iterable[Any], dry_run: bool = False) -> int:
+def create_collection(
+    section: Any, *, title: str, items: Iterable[Any], dry_run: bool = False, sort_by_title: bool = False
+) -> int:
     """Create a regular (non-smart) collection seeded with items.
 
     Plex requires at least one item to create a manual collection at all - there's no "create
@@ -420,7 +448,7 @@ def create_collection(section: Any, *, title: str, items: Iterable[Any], dry_run
         created = section.createCollection(title=title, items=item_list)
     level, details = _mutation_level_and_details(dry_run, {"item_count": len(item_list)})
     log_event(AuditEvent(action="create_manual_collection", level=level, title=title, details=details))
-    if created is not None and title.startswith(TITLE_SORTED_PREFIX):
+    if created is not None and (sort_by_title or title.startswith(TITLE_SORTED_PREFIX)):
         sort_collection_by_title(created)
     return len(item_list)
 

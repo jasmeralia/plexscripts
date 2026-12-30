@@ -29,6 +29,17 @@ defined once, in `plexadm/comp_review.py`; add a composition or change compatibi
 create new pair collections (a pair that stops conflicting leaves its old collection to delete by
 hand). `77:` collections are sorted by title, which `plexadm.plex` applies on creation.
 
+Rules that guess a membership (studio, title search, Stash tag) must go through
+`plexadm.cli.without_comp_conflicts`, so they never add something that contradicts what a video
+already has. Stash tags are only ever added by `stash reconcile`, so a tag for a membership removed
+in Plex stays in Stash. `collection copy` is deliberately unguarded.
+
+## Orphaned empty collections
+
+Plex eventually deletes the database tag behind an emptied regular collection and then answers every
+add to it with a 400. This is persistent, not transient: don't retry it. `plexadm.plex.add_items`
+recreates the collection, only when it is regular, empty and the server itself returned the 400.
+
 ## Persistent audit logging
 
 Every real, non-dry-run Plex mutation must go through the centralized helpers in `plexadm.plex`, which write a structured event only after the Plex API call succeeds. Do not call Plex mutation methods directly from commands; add or extend a `plexadm.plex` helper instead. This includes studio and writer edits, collection renames, and smart-collection creation: centralizing those formerly direct `cli.py` call sites also closes their old gap where they bypassed the `99: LOCKED` guard entirely. Audit logging uses one separately configured, non-propagating logger and must not be connected to the root logger or the Stash debug logging.
