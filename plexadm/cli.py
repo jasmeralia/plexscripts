@@ -60,6 +60,8 @@ LESBIAN_SINGLE_WRITER_REVIEW_COLLECTION = "00D: Review: Lesbian Single-Writer"
 CUMSHOT_ABSENT_REVIEW_COLLECTION = "00D: Review: Cumshot Absent"
 PPV_COLLECTION = "01: Category: PPV"
 PPV_FILENAME_PATTERN = "*- PPV *"
+SOLO_COLLECTION = "01: Composition: Solo"
+COMPOSITION_COLLECTION_PREFIX = "01: Composition:"
 DEFAULT_SHORT_VIDEO_MAX_DURATION_MS = 90_000
 
 WOWGIRLS_ALIASES = {
@@ -252,6 +254,34 @@ def add_writers_file(args: argparse.Namespace) -> int:
         # who happens to co-star in a multi-writer scene would otherwise get that scene tagged
         # Solo too - filter it out here in Python instead.
         results = [video for video in results if len(getattr(video, "writers", None) or []) == 1]
+    for index, video in enumerate(results, 1):
+        print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{collection.title}'"))
+    added = add_items(collection, results, dry_run=args.dry_run)
+    print(info(f"{len(results)} matches found, {added} collections added.{dry_run_note(args)}"))
+    return 0
+
+
+def add_solo(args: argparse.Namespace) -> int:
+    """Add listed solo writers only when no other composition is already assigned."""
+    ctx = build_context(args)
+    collection = ctx.collection(SOLO_COLLECTION)
+    writers = read_writer_file(args.file)
+    filters = and_filter(
+        not_in_collection(SOLO_COLLECTION),
+        not_in_collection(LOCKED_COLLECTION),
+        writer_any(writers),
+    )
+    print(info(f"Search filters: {filters}"))
+    results = ctx.search(filters=filters, reload=True)
+    results = [
+        video
+        for video in results
+        if len(getattr(video, "writers", None) or []) == 1
+        and not any(
+            title.startswith(COMPOSITION_COLLECTION_PREFIX) and title != SOLO_COLLECTION
+            for title in collection_titles(video)
+        )
+    ]
     for index, video in enumerate(results, 1):
         print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{collection.title}'"))
     added = add_items(collection, results, dry_run=args.dry_run)
@@ -1988,6 +2018,19 @@ def _build_collection_commands(sub: Any) -> None:
         "performer co-starring in a multi-writer scene should not tag that scene Solo).",
     )
     set_func(add_writers, add_writers_file)
+
+    add_solo_parser = _make_sub(
+        collection_sub,
+        "add-solo",
+        help="Add listed solo writers only when exactly one writer is credited and no other composition is set.",
+        description=(
+            "Read writer names from FILE and add matching videos to '01: Composition: Solo' only when the video has\n"
+            "exactly one credited writer and no other '01: Composition:' collection membership."
+        ),
+        epilog="Example:\n  plexadm collection add-solo /usr/local/share/plexadm/reference/writers_solo.txt",
+    )
+    add_solo_parser.add_argument("file", metavar="FILE", help="Path to a writer-list file (one name per line).")
+    set_func(add_solo_parser, add_solo)
 
     copy = _make_sub(
         collection_sub,

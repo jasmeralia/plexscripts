@@ -472,6 +472,28 @@ class TestAddPpv:
 
 
 class TestAddWritersFile:
+    def test_add_solo_requires_one_writer_and_no_existing_composition(self) -> None:
+        solo = MagicMock(title="Solo", writers=["Writer A"], collections=[])
+        has_mmf = MagicMock(title="MMF", writers=["Writer A"], collections=["01: Composition: MMF"])
+        has_mf_only = MagicMock(title="MF Only", writers=["Writer A"], collections=["01: Composition: MF Only"])
+        has_orgy = MagicMock(title="Orgy", writers=["Writer A"], collections=["01: Composition: Orgy"])
+        has_gangbang = MagicMock(title="Gangbang", writers=["Writer A"], collections=["01: Composition: Gangbang"])
+        multi_writer = MagicMock(title="Multi Writer", writers=["Writer A", "Writer B"], collections=[])
+        collection = MagicMock(title="01: Composition: Solo")
+        ctx = MagicMock()
+        ctx.collection.return_value = collection
+        ctx.search.return_value = [solo, has_mmf, has_mf_only, has_orgy, has_gangbang, multi_writer]
+
+        args = argparse.Namespace(config=None, file="writers_solo.txt", dry_run=False)
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "read_writer_file", return_value=["Writer A"]),
+            patch.object(cli, "add_items", return_value=1) as add_items,
+        ):
+            assert cli.add_solo(args) == 0
+
+        add_items.assert_called_once_with(collection, [solo], dry_run=False)
+
     def test_single_writer_only_skips_multi_writer_matches(self) -> None:
         # Real bug found live: a listed Solo performer co-starring in someone else's scene
         # got that multi-writer scene tagged Solo too, since add-writers only checks whether
