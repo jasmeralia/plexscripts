@@ -339,11 +339,23 @@ List collections with item counts:
 plexadm list collections
 ```
 
+List collection names without loading video counts:
+
+```bash
+plexadm list collections --no-count
+```
+
 Filter collection titles:
 
 ```bash
 plexadm list collections "01: Category:"
 plexadm list collections "03: Star:"
+```
+
+Combine a pattern with `--no-count` to list only matching collection names:
+
+```bash
+plexadm list collections --no-count "01: Category:"
 ```
 
 ### Studios

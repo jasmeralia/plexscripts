@@ -829,6 +829,9 @@ def list_collections(args: argparse.Namespace) -> int:
         title = str(collection.title)
         if args.pattern and args.pattern.lower() not in title.lower():
             continue
+        if getattr(args, "no_count", False):
+            print(title)
+            continue
         try:
             count = len(collection.items())
         except Exception:
@@ -1929,18 +1932,26 @@ def _build_list_commands(sub: Any) -> None:
     collections = _make_sub(
         list_sub,
         "collections",
-        help="List collections in the library, with item counts.",
+        help="List collections in the library, optionally with item counts.",
         description=(
             "Print '<count>: <name>' for every collection in the library.\n"
-            "Pass a substring to filter the collection name (case-insensitive)."
+            "Pass a substring to filter the collection name (case-insensitive).\n"
+            "Use --no-count to print only collection names without loading their videos."
         ),
-        epilog="Example:\n  plexadm list collections '01: Category'",
+        epilog=(
+            "Examples:\n  plexadm list collections '01: Category'\n  plexadm list collections --no-count '01: Category'"
+        ),
     )
     collections.add_argument(
         "pattern",
         nargs="?",
         metavar="PATTERN",
         help="Optional case-insensitive substring filter on collection name.",
+    )
+    collections.add_argument(
+        "--no-count",
+        action="store_true",
+        help="Print collection names without their video counts.",
     )
     set_func(collections, list_collections)
 

@@ -762,6 +762,26 @@ class TestListHandlers:
         assert "   0: Keep Broken" in output
         assert "Other" not in output
 
+    def test_list_collections_can_omit_video_counts(self, capsys: pytest.CaptureFixture[str]) -> None:
+        matching = MagicMock(title="Keep Collection")
+        skipped = MagicMock(title="Other Collection")
+        ctx = MagicMock()
+        ctx.section.collections.return_value = [matching, skipped]
+
+        with patch.object(cli, "build_context", return_value=ctx), patch.object(cli, "reload_if_partial"):
+            assert cli.list_collections(_args(pattern="keep", no_count=True)) == 0
+
+        assert capsys.readouterr().out == "Keep Collection\n"
+        matching.items.assert_not_called()
+        skipped.items.assert_not_called()
+
+    def test_list_collections_no_count_flag_is_parsed_with_pattern(self) -> None:
+        args = cli.build_parser().parse_args(["list", "collections", "keep", "--no-count"])
+
+        assert args.func is cli.list_collections
+        assert args.pattern == "keep"
+        assert args.no_count is True
+
     def test_list_studios_counts_and_filters(self, capsys: pytest.CaptureFixture[str]) -> None:
         ctx = MagicMock()
         ctx.all_videos.return_value = [
