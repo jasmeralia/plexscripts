@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -8,6 +9,7 @@ import pytest
 
 from plexadm import audit, cli
 from plexadm.audit import AuditEvent
+from plexadm.plex import LOCK_BYPASS_COLLECTIONS
 
 
 def _fake_parser(args: argparse.Namespace) -> MagicMock:
@@ -160,22 +162,49 @@ class TestMainTimingEvent:
         assert timings[0].details["duration_seconds"] >= 0
 
 
+class TestFormatCollectionNames:
+    # The script, the CLI default and the lock bypass once drifted onto two different
+    # no-studio names, which silently left locked videos out of the collection.
+    @pytest.mark.parametrize(
+        ("command", "expected"), [("sync-no-studio", "75: NO STUDIO"), ("sync-unrated", "76: UNRATED")]
+    )
+    def test_default_target_is_the_current_name_and_bypasses_the_lock(self, command: str, expected: str) -> None:
+        args = cli.build_parser().parse_args(["collection", command])
+
+        assert args.collection == expected
+        assert args.collection in LOCK_BYPASS_COLLECTIONS
+
+    @pytest.mark.parametrize(
+        ("script", "pattern", "expected"),
+        [
+            ("mass_process.sh", r'collection sync-no-studio "([^"]+)"', "75: NO STUDIO"),
+            ("set_unrated.sh", r"collection sync-unrated '([^']+)'", "76: UNRATED"),
+            ("top_scenes_unrated.sh", r"list videos --collection '([^']+)'", "76: UNRATED"),
+            ("top_writers_unrated.sh", r"list videos --collection '([^']+)'", "76: UNRATED"),
+        ],
+    )
+    def test_scripts_use_the_current_name(self, script: str, pattern: str, expected: str) -> None:
+        text = (Path(__file__).resolve().parents[1] / "scripts" / script).read_text()
+
+        assert set(re.findall(pattern, text)) == {expected}
+
+
 class TestSyncNoStudio:
     def test_removal_query_uses_the_working_kwarg_filter_not_the_broken_dict_one(self) -> None:
         # Real bug found on a live run: the dict-style advanced filter {"studio!": ""} silently
         # returns zero results for every video regardless of whether studio is actually set -
         # confirmed against the real library, where it missed real videos a studio__ne=""
-        # kwarg-style query correctly found. A video (Independent Content) sat in "00A: NO
-        # STUDIO" indefinitely because of this - sync_no_studio always reported "0 removed".
+        # kwarg-style query correctly found. A video (Independent Content) sat in the
+        # no-studio collection indefinitely because of this - sync_no_studio always reported "0 removed".
         collection = MagicMock()
-        collection.title = "00A: NO STUDIO"
+        collection.title = "75: NO STUDIO"
         stale_member = MagicMock(title="Has A Studio Now")
 
         ctx = MagicMock()
         ctx.collection.return_value = collection
         ctx.search.side_effect = [[], [stale_member]]
 
-        args = argparse.Namespace(config=None, collection="00A: NO STUDIO", dry_run=False)
+        args = argparse.Namespace(config=None, collection="75: NO STUDIO", dry_run=False)
 
         with (
             patch.object(cli, "build_context", return_value=ctx),
@@ -186,7 +215,7 @@ class TestSyncNoStudio:
 
         removal_call = ctx.search.call_args_list[1]
         assert removal_call.kwargs.get("studio__ne") == ""
-        assert removal_call.kwargs.get("filters") == {"collection=": "00A: NO STUDIO"}
+        assert removal_call.kwargs.get("filters") == {"collection=": "75: NO STUDIO"}
         assert "studio!" not in str(removal_call.kwargs.get("filters"))
         mock_remove_items.assert_called_once_with(collection, [stale_member], dry_run=False)
         mock_add_items.assert_called_once_with(collection, [], dry_run=False)
@@ -621,14 +650,14 @@ class TestCloneSmartCollection:
         )
 
     def test_rejects_non_smart_source(self) -> None:
-        source = MagicMock(title="00A: NO STUDIO", smart=False)
+        source = MagicMock(title="75: NO STUDIO", smart=False)
         ctx = MagicMock()
         ctx.collection.return_value = source
 
         args = argparse.Namespace(
             config=None,
             dry_run=False,
-            source="00A: NO STUDIO",
+            source="75: NO STUDIO",
             target="Whatever",
             add_filter='{"studio": "Independent"}',
         )

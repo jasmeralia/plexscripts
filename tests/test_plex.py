@@ -253,8 +253,8 @@ class TestAddRemoveItems:
         [
             "01: Category: Short Videos",
             "01: Category: Vertical Video",
-            "00C: Unrated",
-            "00A: NO STUDIO",
+            "76: UNRATED",
+            "75: NO STUDIO",
             "01: Category: PPV",
         ],
     )
