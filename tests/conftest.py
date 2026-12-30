@@ -20,6 +20,7 @@ def _isolate_from_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     config_path = tmp_path / "plexconfig.ini"
     config_path.write_text(f"[logging]\nsink = file\n\n[logging.file]\npath = {log_path}\n", encoding="utf-8")
     monkeypatch.setenv("PLEXADM_CONFIG", str(config_path))
+    monkeypatch.delenv("PLEXADM_COMP_CONFLICT_GUARD", raising=False)
     audit.configure(LoggingConfig(sink="file", file=FileSinkConfig(path=log_path)))
     yield
     audit.configure(LoggingConfig(sink="file", file=FileSinkConfig(path=log_path)))

@@ -197,7 +197,9 @@ class TestCollectionHandlers:
         handler: Callable[[argparse.Namespace], int],
         handler_args: argparse.Namespace,
         capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        monkeypatch.setenv("PLEXADM_COMP_CONFLICT_GUARD", "1")
         # Real bug found live: a studio rule re-added FFM to FFFM scenes right after FFM had
         # been removed from them by hand.
         target = SimpleNamespace(title="01: Composition: FFM")
@@ -216,7 +218,23 @@ class TestCollectionHandlers:
         add_items.assert_called_once_with(target, [clean], dry_run=False)
         assert "Not adding 'Four Performers' to '01: Composition: FFM'" in capsys.readouterr().out
 
-    def test_copy_collection_still_adds_over_a_conflicting_composition(self) -> None:
+    def test_conflict_guard_is_off_unless_switched_on(self) -> None:
+        target = SimpleNamespace(title="01: Composition: FFM")
+        conflicting = _video("Four Performers", collections=["01: Composition: FFFM"])
+        ctx = MagicMock()
+        ctx.collection.return_value = target
+        ctx.search.return_value = [conflicting]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=1) as add_items,
+        ):
+            assert cli.copy_studio(_args(studio="Example Studio", collection=target.title)) == 0
+
+        add_items.assert_called_once_with(target, [conflicting], dry_run=False)
+
+    def test_copy_collection_still_adds_over_a_conflicting_composition(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("PLEXADM_COMP_CONFLICT_GUARD", "1")
         # Deliberate: Female Only copies into Lesbian even for Solo videos, so that the
         # contradiction shows up in the comp review collections.
         source = SimpleNamespace(title="01: Composition: Female Only")
@@ -233,6 +251,73 @@ class TestCollectionHandlers:
             assert cli.copy_collection(_args(source=source.title, target=target.title)) == 0
 
         add_items.assert_called_once_with(target, [solo], dry_run=False)
+
+    @pytest.mark.parametrize(
+        ("writer_count", "compositions"),
+        [
+            (2, ["FFM"]),
+            (3, ["FFFM", "Reverse Gangbang", "Orgy"]),
+            (4, ["Reverse Gangbang", "Orgy"]),
+            (5, ["Reverse Gangbang", "Orgy"]),
+        ],
+    )
+    def test_studio_headcount_picks_compositions_from_the_writer_count(
+        self, writer_count: int, compositions: list[str]
+    ) -> None:
+        video = _video("Scene", writers=[f"Writer {number}" for number in range(writer_count)])
+        ctx = MagicMock()
+        ctx.collection.side_effect = lambda title: SimpleNamespace(title=title)
+        ctx.search.return_value = [video]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", side_effect=lambda _c, videos, **_k: len(videos)) as add_items,
+        ):
+            assert cli.add_studio_headcount(_args(studio="Example Studio")) == 0
+
+        ctx.search.assert_called_once_with(filters={"studio": "Example Studio"}, reload=True)
+        added = {c.args[0].title for c in add_items.call_args_list if c.args[1]}
+        assert added == {f"01: Composition: {name}" for name in compositions}
+
+    def test_studio_headcount_skips_members_and_reports_placeholder_writers(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        member = _video("Already Tagged", writers=["A", "B"], collections=["01: Composition: FFM"])
+        unidentified = _video("Placeholder Credit", writers=["A", "tbd"])
+        ctx = MagicMock()
+        ctx.collection.side_effect = lambda title: SimpleNamespace(title=title)
+        ctx.search.return_value = [member, unidentified]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=0) as add_items,
+        ):
+            assert cli.add_studio_headcount(_args(studio="Example Studio")) == 0
+
+        ffm = next(c for c in add_items.call_args_list if c.args[0].title == "01: Composition: FFM")
+        assert ffm.args[1] == [unidentified]
+        assert "1 with a TBD writer: Placeholder Credit" in capsys.readouterr().out
+
+    def test_studio_headcount_fails_on_missing_credits_after_tagging_the_rest(self) -> None:
+        # The studio's filenames name every model, so fewer than two writers is bad data.
+        single = _video("One Credit", writers=["A"])
+        uncredited = _video("No Credits", writers=[])
+        valid = _video("Two Credits", writers=["A", "B"])
+        ctx = MagicMock()
+        ctx.collection.side_effect = lambda title: SimpleNamespace(title=title)
+        ctx.search.return_value = [single, uncredited, valid]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=1) as add_items,
+            pytest.raises(ValueError) as error,
+        ):
+            cli.add_studio_headcount(_args(studio="Example Studio"))
+
+        assert [c.args[1] for c in add_items.call_args_list if c.args[1]] == [[valid]]
+        assert "2 'Example Studio' video(s) credit fewer than 2 writers" in str(error.value)
+        assert "'One Credit' (1 writer)" in str(error.value)
+        assert "'No Credits' (0 writers)" in str(error.value)
 
     def test_remove_matching_titles_only_removes_current_members(self) -> None:
         collection = SimpleNamespace(title="Target")

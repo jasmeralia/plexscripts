@@ -2569,7 +2569,7 @@ def backfill_tags(args: Any) -> int:
     composition_added_by_collection: dict[str, int] = {}
     for tag, videos in sorted(additions.items()):
         collection = plex_ctx.collection(_tag_to_collection(tag))
-        videos = without_comp_conflicts(videos, _tag_to_collection(tag))
+        videos = without_comp_conflicts(videos, _tag_to_collection(tag), args.config)
         added_count = add_items(collection, videos, dry_run=args.dry_run)
         composition_added_by_collection[tag] = added_count
         composition_added_count += added_count
@@ -2586,7 +2586,7 @@ def backfill_tags(args: Any) -> int:
     taxonomy_added_count = 0
     taxonomy_added_by_collection: dict[str, int] = {}
     for target, videos in sorted(taxonomy_additions.items()):
-        videos = without_comp_conflicts(videos, target)
+        videos = without_comp_conflicts(videos, target, args.config)
         if target in existing_titles:
             collection = plex_ctx.collection(target)
             added_count = add_items(collection, videos, dry_run=args.dry_run)

@@ -25,10 +25,16 @@ date; time "$PLEXADM" collection copy '01: Prop: Strap On' '01: Prop: Sex Toys'
 date; time "$PLEXADM" collection copy '01: Prop: Fuck Machine' '01: Prop: Sex Toys'
 date; time "$PLEXADM" collection copy '01: Attributes: Porcelain Skin' '01: Attributes: Pale Skin'
 
-date; time "$PLEXADM" collection copy-studio 'Angels Love' '01: Composition: FFM'
+# Angels Love writers are the women only, and every scene adds one man. A video with fewer than two
+# writers is bad data: stop here (mass_process.sh stops too) so that the error naming it is the last
+# thing in the output - hence no `time`, which would print after it.
+date; "$PLEXADM" collection add-studio-headcount 'Angels Love' || exit 1
 date; time "$PLEXADM" collection copy-studio 'Sensual Love' '01: Activity: Lesbian'
 date; time "$PLEXADM" collection copy-studio 'Sensual Love' '01: Composition: Female Only'
 date; time "$PLEXADM" collection copy-studio 'Slayed' '01: Activity: Lesbian'
 date; time "$PLEXADM" collection copy-studio 'Slayed' '01: Composition: Female Only'
 date; time "$PLEXADM" collection copy-studio 'Tushy' '01: Activity: Anal'
 date; time "$PLEXADM" collection copy-studio 'Tushy Raw' '01: Activity: Anal'
+
+# Only the step above stops mass_process.sh; an earlier command's failure is in the output as usual.
+exit 0

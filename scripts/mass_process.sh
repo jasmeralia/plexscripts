@@ -57,8 +57,14 @@ date; time "${SCRIPT_DIR}/set_tags_based_on_writers.sh"
 # Set certain tags based on the title
 date; time "${SCRIPT_DIR}/set_tags_based_on_title.sh"
 
-# Copy certain collections and studios to other collections
-date; time "${SCRIPT_DIR}/copy_collections.sh"
+# Copy certain collections and studios to other collections. This exits non-zero only on bad data
+# that must be seen, so stop: no `time` (it times its own steps) and no trace after the failure, which
+# leaves its error last in the output.
+copy_collections() {
+  date
+  "${SCRIPT_DIR}/copy_collections.sh" || { { set +x; } 2>/dev/null; exit 1; }
+}
+copy_collections
 
 # Add short videos to a special collection
 date; time "$PLEXADM" collection add-duration '01: Category: Short Videos'
@@ -95,7 +101,7 @@ if [ "$USE_STASH" -eq 1 ]; then
 
   # Copy again so anything the backfill just added (e.g. to FF Only or FFF+) reaches Female Only,
   # and the other derived collections, before the review collections below are populated.
-  date; time "${SCRIPT_DIR}/copy_collections.sh"
+  copy_collections
 fi
 
 # Flag likely-mistagged '01: Activity: Lesbian' members for review

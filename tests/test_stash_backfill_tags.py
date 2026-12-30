@@ -1816,8 +1816,9 @@ class TestBackfillIntegration:
         "stash_tag", [{"name": "Activity: Lesbian"}, {"name": "Lesbian Action", "stash_ids": [{}]}]
     )
     def test_stale_stash_tag_does_not_add_a_conflicting_collection(
-        self, stash_tag: dict[str, object], tmp_path: Path
+        self, stash_tag: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        monkeypatch.setenv("PLEXADM_COMP_CONFLICT_GUARD", "1")
         # Real bug found live: Stash tags are only ever added by reconcile, so a membership
         # removed in Plex stays tagged in Stash and was added straight back from there.
         path = "/data/NSFW Scenes/Test/test.mp4"

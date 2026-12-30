@@ -518,6 +518,25 @@ Add all videos from a studio to a collection:
 plexadm collection copy-studio "Tushy" "01: Category: Anal"
 ```
 
+### Tag A Studio By Writer Count
+
+For a studio whose writers are the women only, with one man in every scene:
+
+```bash
+plexadm collection add-studio-headcount "Angels Love"
+```
+
+| Credited writers | Added to |
+|---|---|
+| 2 | FFM |
+| 3 | FFFM, Reverse Gangbang, Orgy |
+| 4 or more | Reverse Gangbang, Orgy |
+
+It only adds. A video with fewer than 2 credited writers is bad data: it gets nothing, and after
+tagging the rest the command names it and exits non-zero. That stops `copy_collections.sh`, and
+`mass_process.sh` with it, leaving the error as the last thing in the output. Fix the writers and run
+again. Videos with a `TBD` writer are counted and listed.
+
 ### Remove By Title
 
 Remove matching videos from a collection:
@@ -677,11 +696,20 @@ girl-girl activity, so it can sit beside FFM, FFFM, Orgy, Reverse Gangbang and s
 Female Only into Lesbian. It also copies the all-female studios into Lesbian and Female Only.
 
 Rules that only guess from a studio, a title or a Stash tag (`collection copy-studio`,
-`collection add-search` and `stash backfill-tags`) skip a video that already holds something
-conflicting with the target (see below) and print a `Not adding ...` line. So removing a membership
-to resolve a conflict sticks, as long as the membership you keep is one that conflicts with it.
-`collection copy` is not guarded: it copies what a video is already tagged as, so a contradiction
-there is meant to show up for review.
+`collection add-search` and `stash backfill-tags`) can be told to skip a video that already holds
+something conflicting with the target (see below), printing a `Not adding ...` line. This guard is
+**off by default**. Turn it on for one run with `PLEXADM_COMP_CONFLICT_GUARD=1`, for example
+`PLEXADM_COMP_CONFLICT_GUARD=1 scripts/mass_process.sh`, or for good in the config file:
+
+```ini
+[rules]
+comp_conflict_guard = true
+```
+
+The environment variable wins when both are set. With the guard on, removing a membership to resolve
+a conflict sticks, as long as the membership you keep is one that conflicts with it. With it off,
+use `99: LOCKED` to stop a rule adding something back. `collection copy` is never guarded: it copies
+what a video is already tagged as, so a contradiction there is meant to show up for review.
 
 Plex rejects (HTTP 400) every addition to a regular collection that has stayed empty long enough
 for Plex to clean up the database tag behind it. plexadm recreates such a collection with the new

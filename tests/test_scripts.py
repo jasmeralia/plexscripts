@@ -13,11 +13,25 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 LESBIAN = "01: Activity: Lesbian"
 
 
-def _run(script: str, tmp_path: Path, *args: str, dry_run: bool = True) -> list[list[str]]:
+def _invoke(
+    script: str, tmp_path: Path, *args: str, dry_run: bool = True, failing: str | None = None, failing_from: int = 1
+) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
     log = tmp_path / "calls.log"
+    log.unlink(missing_ok=True)
     fake = tmp_path / "plexadm"
     # One line per call, arguments separated by the unit separator so spaces survive.
-    fake.write_text(f"#!/bin/bash\n(IFS=$'\\x1f'; echo \"$*\") >> {shlex.quote(str(log))}\n")
+    body = f"(IFS=$'\\x1f'; echo \"$*\") >> {shlex.quote(str(log))}\n"
+    if failing:
+        # Fail the `collection` subcommand `failing`, from its `failing_from`th call on.
+        seen = shlex.quote(str(tmp_path / "seen"))
+        Path(tmp_path / "seen").unlink(missing_ok=True)
+        body += (
+            f'[ "$2" = {shlex.quote(failing)} ] || exit 0\n'
+            f"echo x >> {seen}\n"
+            f'[ "$(wc -l < {seen})" -ge {failing_from} ] || exit 0\n'
+            'echo "the command error naming the videos"\nexit 1\n'
+        )
+    fake.write_text(f"#!/bin/bash\n{body}")
     fake.chmod(0o755)
     # A fake `sleep` on PATH records the wait in the same log instead of performing it.
     fake_bin = tmp_path / "bin"
@@ -32,8 +46,19 @@ def _run(script: str, tmp_path: Path, *args: str, dry_run: bool = True) -> list[
         "PLEXADM_DRY_RUN": "1" if dry_run else "0",
         "PLEXADM_REFERENCE_DIR": str(tmp_path),
     }
-    subprocess.run(["bash", str(SCRIPTS / script), *args], check=True, env=env, capture_output=True, timeout=60)
-    return [line.split("\x1f") for line in log.read_text().splitlines()]
+    # Run the script itself rather than `bash script`, so its own shebang flags (-x) apply.
+    result = subprocess.run(
+        [str(SCRIPTS / script), *args], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60
+    )
+    calls = log.read_text().splitlines() if log.exists() else []
+    return result, [line.split("\x1f") for line in calls]
+
+
+def _run(script: str, tmp_path: Path, *args: str, dry_run: bool = True) -> list[list[str]]:
+    result, calls = _invoke(script, tmp_path, *args, dry_run=dry_run)
+    if result.returncode:
+        raise subprocess.CalledProcessError(result.returncode, result.args, stderr=result.stdout)
+    return calls
 
 
 def _copy(source: str, target: str) -> list[str]:
@@ -56,6 +81,36 @@ def test_all_female_studios_copy_to_lesbian_and_female_only(tmp_path: Path, stud
 
     targets = [call[3] for call in calls if call[:3] == ["collection", "copy-studio", studio]]
     assert targets == [LESBIAN, "01: Composition: Female Only"]
+
+
+def test_angels_love_is_tagged_from_its_writer_count_not_as_ffm(tmp_path: Path) -> None:
+    calls = _run("copy_collections.sh", tmp_path)
+
+    assert ["collection", "add-studio-headcount", "Angels Love"] in calls
+    assert not [call for call in calls if call[:3] == ["collection", "copy-studio", "Angels Love"]]
+
+
+@pytest.mark.parametrize(
+    ("script", "failing_from"), [("copy_collections.sh", 1), ("mass_process.sh", 1), ("mass_process.sh", 2)]
+)
+def test_a_failed_headcount_step_stops_the_run_with_its_error_last(
+    tmp_path: Path, script: str, failing_from: int
+) -> None:
+    result, calls = _invoke(script, tmp_path, failing="add-studio-headcount", failing_from=failing_from)
+
+    assert result.returncode == 1
+    assert calls[-1] == ["collection", "add-studio-headcount", "Angels Love"]
+    assert calls.count(calls[-1]) == failing_from
+    assert result.stdout.rstrip().splitlines()[-1] == "the command error naming the videos"
+
+
+def test_other_failures_in_copy_collections_do_not_stop_mass_process(tmp_path: Path) -> None:
+    expected = _run("mass_process.sh", tmp_path)
+
+    result, calls = _invoke("mass_process.sh", tmp_path, failing="copy-studio")
+
+    assert result.returncode == 0
+    assert len(calls) == len(expected)
 
 
 def test_title_tagging_treats_lesbian_as_an_activity(tmp_path: Path) -> None:
@@ -115,7 +170,7 @@ def test_mass_process_rejects_unknown_arguments_before_doing_anything(tmp_path: 
         _run("mass_process.sh", tmp_path, *args)
 
     assert error.value.returncode == 2
-    assert b"Usage: mass_process.sh [--no-stash] [--sleep SECONDS]" in error.value.stderr
+    assert "Usage: mass_process.sh [--no-stash] [--sleep SECONDS]" in error.value.stderr
     assert not (tmp_path / "calls.log").exists()
 
 
@@ -165,5 +220,5 @@ def test_mass_process_rejects_bad_sleep_values_before_doing_anything(tmp_path: P
         _run("mass_process.sh", tmp_path, *args, dry_run=False)
 
     assert error.value.returncode == 2
-    assert b"--sleep needs a whole number of seconds" in error.value.stderr
+    assert "--sleep needs a whole number of seconds" in error.value.stderr
     assert not (tmp_path / "calls.log").exists()

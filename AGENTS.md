@@ -30,8 +30,12 @@ create new pair collections (a pair that stops conflicting leaves its old collec
 hand).
 
 Rules that guess a membership (studio, title search, Stash tag) must go through
-`plexadm.cli.without_comp_conflicts`, so they never add something that contradicts what a video
-already has. Stash tags are only ever added by `stash reconcile`, so a tag for a membership removed
+`plexadm.cli.without_comp_conflicts`, which can stop them adding something that contradicts what a
+video already has. That guard is off by default: Morgan wants to see the unguarded results first, so
+don't turn it on without being asked (`PLEXADM_COMP_CONFLICT_GUARD` or `[rules]
+comp_conflict_guard`). Angels Love is tagged by `collection add-studio-headcount`: its writers are
+the women only and every scene adds one man, so fewer than two writers is a data error. Morgan wants
+that error to stop `mass_process.sh` and be the last thing in its output; keep it that way. Stash tags are only ever added by `stash reconcile`, so a tag for a membership removed
 in Plex stays in Stash. `collection copy` is deliberately unguarded.
 
 ## Orphaned empty collections
