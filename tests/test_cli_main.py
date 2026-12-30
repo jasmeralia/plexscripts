@@ -162,19 +162,31 @@ class TestMainTimingEvent:
         assert timings[0].details["duration_seconds"] >= 0
 
 
-class TestNoStudioCollectionName:
-    def test_default_target_is_the_current_name_and_bypasses_the_lock(self) -> None:
-        args = cli.build_parser().parse_args(["collection", "sync-no-studio"])
+class TestFormatCollectionNames:
+    # The script, the CLI default and the lock bypass once drifted onto two different
+    # no-studio names, which silently left locked videos out of the collection.
+    @pytest.mark.parametrize(
+        ("command", "expected"), [("sync-no-studio", "75: NO STUDIO"), ("sync-unrated", "76: UNRATED")]
+    )
+    def test_default_target_is_the_current_name_and_bypasses_the_lock(self, command: str, expected: str) -> None:
+        args = cli.build_parser().parse_args(["collection", command])
 
-        assert args.collection == "75: NO STUDIO"
+        assert args.collection == expected
         assert args.collection in LOCK_BYPASS_COLLECTIONS
 
-    def test_mass_process_syncs_the_default_collection(self) -> None:
-        # The script, the CLI default and the lock bypass previously drifted onto two
-        # different names, which silently left locked videos out of the collection.
-        script = (Path(__file__).resolve().parents[1] / "scripts" / "mass_process.sh").read_text()
+    @pytest.mark.parametrize(
+        ("script", "pattern", "expected"),
+        [
+            ("mass_process.sh", r'collection sync-no-studio "([^"]+)"', "75: NO STUDIO"),
+            ("set_unrated.sh", r"collection sync-unrated '([^']+)'", "76: UNRATED"),
+            ("top_scenes_unrated.sh", r"list videos --collection '([^']+)'", "76: UNRATED"),
+            ("top_writers_unrated.sh", r"list videos --collection '([^']+)'", "76: UNRATED"),
+        ],
+    )
+    def test_scripts_use_the_current_name(self, script: str, pattern: str, expected: str) -> None:
+        text = (Path(__file__).resolve().parents[1] / "scripts" / script).read_text()
 
-        assert re.findall(r'collection sync-no-studio "([^"]+)"', script) == [cli.NO_STUDIO_COLLECTION]
+        assert set(re.findall(pattern, text)) == {expected}
 
 
 class TestSyncNoStudio:

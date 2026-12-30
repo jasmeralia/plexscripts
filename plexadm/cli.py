@@ -39,6 +39,7 @@ from plexadm.filters import and_filter, in_collection, not_in_collection, rated,
 from plexadm.plex import (
     LOCKED_COLLECTION,
     NO_STUDIO_COLLECTION,
+    UNRATED_COLLECTION,
     PlexContext,
     add_items,
     add_writer,
@@ -64,7 +65,6 @@ from plexadm.stash_reconcile import reconcile as stash_reconcile
 from plexadm.stash_sync_tags import sync_tags as stash_sync_tags
 from plexadm.writers import missing_title_writers, read_writer_file, replace_writer_in_title, writers_from_title
 
-UNRATED_COLLECTION = "00C: Unrated"
 INDEPENDENT_STUDIO = "Independent Content"
 LESBIAN_SINGLE_WRITER_REVIEW_COLLECTION = "00D: Review: Lesbian Single-Writer"
 CUMSHOT_ABSENT_REVIEW_COLLECTION = "00D: Review: Cumshot Absent"

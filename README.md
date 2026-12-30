@@ -286,7 +286,7 @@ plexadm list videos --search-title "pattern"
 List videos by collection, studio, writer, or missing studio:
 
 ```bash
-plexadm list videos --collection "00C: Unrated"
+plexadm list videos --collection "76: UNRATED"
 plexadm list videos --studio "Studio Name"
 plexadm list videos --writer "Writer Name"
 plexadm list videos --no-studio
@@ -526,10 +526,10 @@ plexadm collection add-vertical "01: Category: Vertical Video"
 Add unrated videos and remove rated videos:
 
 ```bash
-plexadm collection sync-unrated "00C: Unrated"
+plexadm collection sync-unrated "76: UNRATED"
 ```
 
-The default collection is `00C: Unrated`:
+The default collection is `76: UNRATED`:
 
 ```bash
 plexadm collection sync-unrated
@@ -847,7 +847,7 @@ plexadm top unrated-scenes
 Override the collection used by top reports where applicable:
 
 ```bash
-plexadm top unrated-writers --collection "00C: Unrated"
+plexadm top unrated-writers --collection "76: UNRATED"
 ```
 
 ## Fix Downloaded Filenames
