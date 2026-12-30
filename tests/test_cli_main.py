@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import re
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -321,6 +321,30 @@ class TestSyncSmartCollections:
 
         mock_set_studio.assert_called_once_with(variant, "EXAMPLE STUDIO", dry_run=False)
         mock_create.assert_not_called()
+
+    def test_padded_studio_is_trimmed_and_gets_no_collection_of_its_own(self) -> None:
+        clean = self._video("Clean", "Example Studio")
+        padded = self._video("Padded", "Example Studio ")
+        alone = self._video("Alone", " Other Studio")
+        collection = self._studio_collection("02: Studio: Example Studio", "Example Studio")
+        ctx = MagicMock()
+        ctx.all_videos.return_value = [clean, padded, alone]
+        ctx.section.collections.return_value = [collection]
+        args = argparse.Namespace(config=None, dry_run=False)
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "set_studio", return_value=True) as mock_set_studio,
+            patch.object(cli, "create_smart_collection") as mock_create,
+        ):
+            assert cli.sync_smart_collections(args) == 0
+
+        assert mock_set_studio.call_args_list == [
+            call(padded, "Example Studio", dry_run=False),
+            call(alone, "Other Studio", dry_run=False),
+        ]
+        mock_create.assert_called_once()
+        assert mock_create.call_args.kwargs["title"] == "02: Studio: Other Studio"
 
     def test_special_independent_collection_uses_its_filter_not_its_title(self) -> None:
         variant = self._video("Variant", "independent content")

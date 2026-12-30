@@ -848,7 +848,7 @@ This is an early step in `scripts/mass_process.sh`.
 
 ### Sync Smart Collections
 
-Normalize case-only studio variants and create missing smart collections for all discovered studios and writers:
+Normalize studio variants that differ only by case or surrounding whitespace, and create missing smart collections for all discovered studios and writers:
 
 ```bash
 plexadm smart-collections sync
@@ -877,7 +877,8 @@ collection's `studio` filter is canonical and matching video metadata is correct
 spelling. If no collection exists yet, a unique most-common spelling is used; tied spellings are
 reported and skipped rather than choosing an arbitrary case style. If stale collections already
 provide conflicting case-only filters, a unique library majority resolves the conflict; a tie is
-again skipped. These studio edits use the same dry-run, audit logging, and `99: LOCKED`
+again skipped. Leading and trailing whitespace is always removed from a studio. A smart collection
+already created for a padded spelling is left behind, empty, to delete by hand. These studio edits use the same dry-run, audit logging, and `99: LOCKED`
 protections as other `plexadm` metadata changes.
 
 ### Rename Collections

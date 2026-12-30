@@ -1037,13 +1037,15 @@ def _generated_studio_filter_values(collections: list[Any]) -> dict[str, set[str
         if not isinstance(conditions, dict) or set(conditions) != {"studio"}:
             continue
         studio = conditions["studio"]
-        if isinstance(studio, str) and studio:
-            values.setdefault(studio.casefold(), set()).add(studio)
+        if isinstance(studio, str) and studio.strip():
+            values.setdefault(studio.strip().casefold(), set()).add(studio.strip())
     return values
 
 
 def _canonical_studio_spellings(videos: list[Any], collections: list[Any]) -> tuple[dict[str, str], set[str]]:
     """Choose one non-arbitrary spelling for every case-insensitive studio group.
+
+    Surrounding whitespace is never part of a spelling: it is stripped before grouping.
 
     An existing generated smart collection's filter wins. For a brand-new studio with multiple
     spellings, use the uniquely most common spelling already present in the library. A tie is
@@ -1051,9 +1053,8 @@ def _canonical_studio_spellings(videos: list[Any], collections: list[Any]) -> tu
     """
     counts_by_folded: dict[str, Counter[str]] = {}
     for video in videos:
-        studio = getattr(video, "studio", None)
-        if studio:
-            value = str(studio)
+        value = str(getattr(video, "studio", None) or "").strip()
+        if value:
             counts_by_folded.setdefault(value.casefold(), Counter())[value] += 1
 
     collection_values = _generated_studio_filter_values(collections)
@@ -1106,10 +1107,9 @@ def sync_smart_collections(args: argparse.Namespace) -> int:
     writers: set[str] = set()
     normalized = 0
     for video in videos:
-        studio = getattr(video, "studio", None)
-        if studio:
-            current = str(studio)
-            folded = current.casefold()
+        current = str(getattr(video, "studio", None) or "")
+        if current.strip():
+            folded = current.strip().casefold()
             if folded not in unresolved_studios:
                 canonical = canonical_studios[folded]
                 if current != canonical:
