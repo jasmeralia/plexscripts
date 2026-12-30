@@ -16,6 +16,15 @@ from typing import Any
 import argcomplete
 
 from plexadm import __version__, audit
+from plexadm.comp_review import (
+    ALL_CONFLICTS_COLLECTION,
+    COMPOSITION_PREFIX,
+    COMPOSITIONS,
+    FFF_ORGY_REVIEW_COLLECTION,
+    LESBIAN_COLLECTION,
+    composition_collection,
+    conflict_pairs,
+)
 from plexadm.completion import (
     complete_collections,
     complete_studios,
@@ -34,6 +43,7 @@ from plexadm.plex import (
     add_writer,
     collection_filter_key,
     collection_titles,
+    create_collection,
     create_smart_collection,
     has_collection,
     lock_title_and_sort_title,
@@ -45,6 +55,7 @@ from plexadm.plex import (
     rename_title,
     scan_library,
     set_studio,
+    sort_collection_by_title,
     update_smart_collection_filters,
 )
 from plexadm.progress import progress_prefix
@@ -55,13 +66,11 @@ from plexadm.writers import missing_title_writers, read_writer_file, replace_wri
 NO_STUDIO_COLLECTION = "00A: NO STUDIO"
 UNRATED_COLLECTION = "00C: Unrated"
 INDEPENDENT_STUDIO = "Independent Content"
-LESBIAN_COLLECTION = "01: Composition: Lesbian"
 LESBIAN_SINGLE_WRITER_REVIEW_COLLECTION = "00D: Review: Lesbian Single-Writer"
 CUMSHOT_ABSENT_REVIEW_COLLECTION = "00D: Review: Cumshot Absent"
 PPV_COLLECTION = "01: Category: PPV"
 PPV_FILENAME_PATTERN = "*- PPV *"
-SOLO_COLLECTION = "01: Composition: Solo"
-COMPOSITION_COLLECTION_PREFIX = "01: Composition:"
+SOLO_COLLECTION = composition_collection("Solo")
 DEFAULT_SHORT_VIDEO_MAX_DURATION_MS = 90_000
 
 WOWGIRLS_ALIASES = {
@@ -113,18 +122,10 @@ CATEGORY_TAXONOMY_PREFIXES = (
     "01: Theme:",
 )
 
+# Membership in any of these means a video's composition is already classified.
 EXCLUDED_COMPOSITION_COLLECTIONS = [
-    "01: Category: FFF+",
-    "01: Category: FFFM",
-    "01: Category: FFM",
-    "01: Category: FFT",
-    "01: Category: Gangbang",
-    "01: Category: MF Only",
-    "01: Category: MMF",
+    *(composition_collection(name) for name in COMPOSITIONS),
     "01: Category: Non-Sexual",
-    "01: Category: Orgy",
-    "01: Category: Reverse Gangbang",
-    "01: Category: Solo",
 ]
 
 EXCLUDED_HAIR_COLLECTIONS = [
@@ -262,7 +263,7 @@ def add_writers_file(args: argparse.Namespace) -> int:
 
 
 def add_solo(args: argparse.Namespace) -> int:
-    """Add listed solo writers only when no other composition is already assigned."""
+    """Add listed solo writers only when no other composition, or Lesbian, is already assigned."""
     ctx = build_context(args)
     collection = ctx.collection(SOLO_COLLECTION)
     writers = read_writer_file(args.file)
@@ -278,7 +279,7 @@ def add_solo(args: argparse.Namespace) -> int:
         for video in results
         if len(getattr(video, "writers", None) or []) == 1
         and not any(
-            title.startswith(COMPOSITION_COLLECTION_PREFIX) and title != SOLO_COLLECTION
+            title == LESBIAN_COLLECTION or (title.startswith(COMPOSITION_PREFIX) and title != SOLO_COLLECTION)
             for title in collection_titles(video)
         )
     ]
@@ -494,12 +495,12 @@ def rename_categories(args: argparse.Namespace) -> int:
 
 
 def sync_lesbian_single_writer(args: argparse.Namespace) -> int:
-    """Flag '01: Composition: Lesbian' members with exactly one credited writer - a lone
+    """Flag '01: Activity: Lesbian' members with exactly one credited writer - a lone
     credited performer is a strong signal the 'Lesbian' tag is wrong, since lesbian
     content normally credits two or more female performers in the title. Applies
     regardless of studio, including Independent Content: solo indie creators are
     exactly the kind of single-writer/no-partner case this should also catch. This is
-    a review/cataloging collection only: it never touches '01: Composition: Lesbian'
+    a review/cataloging collection only: it never touches '01: Activity: Lesbian'
     membership itself."""
     ctx = build_context(args)
     collection = ctx.collection(args.collection)
@@ -529,23 +530,16 @@ def _cumshot_absent_exclusion_names(section: Any) -> set[str]:
     # that rename table, so the previous approach missed the other 27 both for flagging
     # (false positives) and for un-flagging once a video was properly tagged.
     cumshot_names = {str(c.title) for c in section.collections() if str(c.title).startswith("01: Cumshot: ")}
-    # "No male performer present" - a cumshot (in the sense this review collection cares
-    # about) structurally can't happen. Solo/Lesbian are real, populated collections today;
-    # FF Only/Female Only don't exist yet (no backfill logic populates them yet) but are
-    # included so this starts excluding them automatically once they do.
-    female_only_names = {
-        "01: Category: Solo",
-        "01: Category: Lesbian",
-        "01: Composition: Solo",
-        "01: Composition: Lesbian",
-        "01: Composition: FF Only",
-        "01: Composition: Female Only",
+    # No cumshot to expect: nothing sexual, or no male performer. FF Only and FFF+ need no entry
+    # because mass_process.sh copies both into Female Only before this runs; Solo has its own
+    # because Solo and Female Only contradict each other. Lesbian is an activity that also
+    # happens in scenes with men, so it says nothing about who is present.
+    excluded_names = {
+        composition_collection("Solo"),
+        composition_collection("Female Only"),
+        "01: Category: Non-Sexual",
     }
-    non_sexual_names = {"01: Category: Non-Sexual"}
-    # A compilation aggregates clips from many separate sources/scenes, so it isn't expected to
-    # carry one single cumshot tag the way a normal scene would.
-    compilation_names = {"01: Category: Compilation"}
-    return cumshot_names | female_only_names | non_sexual_names | compilation_names
+    return cumshot_names | excluded_names
 
 
 def sync_cumshot_absent(args: argparse.Namespace) -> int:
@@ -568,6 +562,99 @@ def sync_cumshot_absent(args: argparse.Namespace) -> int:
     removed = remove_items(collection, to_remove, dry_run=args.dry_run)
     print(info(f"{added} collections added.{dry_run_note(args)}"))
     print(info(f"{removed} collections removed.{dry_run_note(args)}"))
+    return 0
+
+
+def _collections_by_title(section: Any) -> dict[str, Any]:
+    return {str(collection.title): collection for collection in section.collections()}
+
+
+def _members(collections: dict[str, Any], title: str) -> dict[Any, Any]:
+    collection = collections.get(title)
+    if collection is None:
+        print(warn(f"Collection '{title}' not found - treating it as empty."))
+        return {}
+    return {video.ratingKey: video for video in collection.items()}
+
+
+def _sync_review_collection(
+    ctx: PlexContext, collections: dict[str, Any], title: str, matches: dict[Any, Any], *, dry_run: bool
+) -> None:
+    """Make the regular collection `title` hold exactly `matches`, ordered by title."""
+    note = dry_run_note(argparse.Namespace(dry_run=dry_run))
+    ordered = sorted(matches.values(), key=lambda video: str(video.title))
+    collection = collections.get(title)
+    if collection is None:
+        # Plex cannot create a regular collection with nothing in it.
+        added = create_collection(ctx.section, title=title, items=ordered, dry_run=dry_run) if ordered else 0
+        print(info(f"{added} videos added to new collection '{title}'.{note}"))
+        return
+    sort_collection_by_title(collection, dry_run=dry_run)
+    current = {video.ratingKey: video for video in collection.items()}
+    to_add = [video for video in ordered if video.ratingKey not in current]
+    to_remove = [video for key, video in current.items() if key not in matches]
+    for video in to_add:
+        print(warn(f"'{video.title}' needs to be added to '{title}'"))
+    for video in to_remove:
+        print(warn(f"'{video.title}' needs to be removed from '{title}'"))
+    added = add_items(collection, to_add, dry_run=dry_run)
+    removed = remove_items(collection, to_remove, dry_run=dry_run)
+    print(info(f"{added} collections added, {removed} removed from '{title}'.{note}"))
+
+
+def sync_comp_conflicts(args: argparse.Namespace) -> int:
+    """Keep the All Conflicts collection equal to every video in any conflicting pair."""
+    ctx = build_context(args)
+    collections = _collections_by_title(ctx.section)
+    pairs = conflict_pairs()
+    sources = dict.fromkeys(title for pair in pairs for title in (pair.first, pair.second))
+    members = {title: _members(collections, title) for title in sources}
+    matches = {
+        key: members[pair.first][key] for pair in pairs for key in members[pair.first].keys() & members[pair.second]
+    }
+    _sync_review_collection(ctx, collections, ALL_CONFLICTS_COLLECTION, matches, dry_run=args.dry_run)
+    return 0
+
+
+def sync_fff_orgy_review(args: argparse.Namespace) -> int:
+    """Flag FFF+ orgies crediting fewer than 4 writers. A "TBD" writer stands for any number of
+    unidentified performers, so those are not flagged."""
+    ctx = build_context(args)
+    collections = _collections_by_title(ctx.section)
+    fff = _members(collections, composition_collection("FFF+"))
+    orgy = _members(collections, composition_collection("Orgy"))
+    matches = {}
+    for key in fff.keys() & orgy:
+        video = reload_if_partial(fff[key])
+        writers = [str(writer).strip() for writer in getattr(video, "writers", None) or []]
+        if len(writers) < 4 and not any(writer.upper() == "TBD" for writer in writers):
+            matches[key] = video
+    _sync_review_collection(ctx, collections, FFF_ORGY_REVIEW_COLLECTION, matches, dry_run=args.dry_run)
+    return 0
+
+
+def create_comp_reviews(args: argparse.Namespace) -> int:
+    """Create the smart collection for each conflicting pair that doesn't have one yet."""
+    ctx = build_context(args)
+    collections = _collections_by_title(ctx.section)
+    created = 0
+    for pair in conflict_pairs():
+        if pair.title in collections:
+            continue
+        missing = [title for title in (pair.first, pair.second) if title not in collections]
+        if missing:
+            print(warn(f"Skipping '{pair.title}' - missing collection(s): {', '.join(missing)}"))
+            continue
+        print(warn(f"Creating smart collection '{pair.title}'"))
+        create_smart_collection(
+            ctx.section,
+            title=pair.title,
+            sort="titleSort",
+            filters=and_filter(in_collection(pair.first), in_collection(pair.second)),
+            dry_run=args.dry_run,
+        )
+        created += 1
+    print(ok(f"Newly created comp review smart collections: {created}{dry_run_note(args)}"))
     return 0
 
 
@@ -791,15 +878,13 @@ def list_special(args: argparse.Namespace) -> int:
             if not is_scene(video) and not getattr(video, "studio", None) and " - " in video.title
         ]
     elif args.kind == "multi-f-without-category":
-        # Deliberately still checks "01: Category:" specifically rather than the full
-        # CATEGORY_TAXONOMY_PREFIXES family: this is really asking "no composition tag yet"
-        # (Solo/FFM/MMF/etc.), and those are intentionally still "01: Category:" - see
-        # EXCLUDED_COMPOSITION_COLLECTIONS and rename_categories()'s composition deferral.
+        # Checks the composition family specifically rather than all of
+        # CATEGORY_TAXONOMY_PREFIXES: this is asking "no composition tag yet".
         videos = [
             video
             for video in ctx.all_videos(reload=True)
             if len(writers_from_title(video.title)) > 1
-            and not any("01: Category:" in title for title in collection_titles(video))
+            and not any(title.startswith(COMPOSITION_PREFIX) for title in collection_titles(video))
         ]
     else:
         raise ValueError(f"Unsupported special list kind: {args.kind}")
@@ -1864,11 +1949,11 @@ def _build_list_commands(sub: Any) -> None:
     set_func(renames, list_renames)
 
     special_help = {
-        "uncategorized": "videos missing all '01: Category:' collections (alias of no-composition)",
+        "uncategorized": "alias of no-composition",
         "uncollected": "videos that are not in any collection at all",
         "merged": "videos with more than one external GUID (likely merged)",
         "potential-indie": "non-scene videos with no studio whose title contains ' - '",
-        "multi-f-without-category": "videos with multiple title-derived writers but no category collection",
+        "multi-f-without-category": "videos with multiple title-derived writers but no composition collection",
         "no-composition": "videos missing every composition category (FFM, MMF, ...)",
         "no-hair": "videos missing every hair-colour collection",
         "duplicates": "videos Plex flags as duplicate=true (multiple file versions on one item)",
@@ -2022,10 +2107,12 @@ def _build_collection_commands(sub: Any) -> None:
     add_solo_parser = _make_sub(
         collection_sub,
         "add-solo",
-        help="Add listed solo writers only when exactly one writer is credited and no other composition is set.",
+        help="Add listed solo writers only when exactly one writer is credited and no other composition or "
+        "Lesbian is set.",
         description=(
             "Read writer names from FILE and add matching videos to '01: Composition: Solo' only when the video has\n"
-            "exactly one credited writer and no other '01: Composition:' collection membership."
+            "exactly one credited writer, no other '01: Composition:' collection membership, and no\n"
+            f"'{LESBIAN_COLLECTION}' membership."
         ),
         epilog="Example:\n  plexadm collection add-solo /usr/local/share/plexadm/reference/writers_solo.txt",
     )
@@ -2252,7 +2339,7 @@ def _build_collection_commands(sub: Any) -> None:
         description=(
             f"Add every '{LESBIAN_COLLECTION}' member with exactly one credited writer to "
             "COLLECTION (any studio, including Independent Content), and remove anything in "
-            "COLLECTION that no longer matches (left '01: Composition: Lesbian' or gained a second "
+            "COLLECTION that no longer matches (left '01: Activity: Lesbian' or gained a second "
             "writer). This is a review/cataloging collection only - it "
             f"never removes anything from '{LESBIAN_COLLECTION}' itself.\n"
             f"Defaults to '{LESBIAN_SINGLE_WRITER_REVIEW_COLLECTION}'."
@@ -2268,6 +2355,42 @@ def _build_collection_commands(sub: Any) -> None:
     )
     set_func(sync_lesbian_single_writer_parser, sync_lesbian_single_writer)
 
+    sync_comp_conflicts_parser = _make_sub(
+        collection_sub,
+        "sync-comp-conflicts",
+        help=f"Keep '{ALL_CONFLICTS_COLLECTION}' equal to every video with contradicting compositions.",
+        description=(
+            f"Add every video in any conflicting pair of collections to '{ALL_CONFLICTS_COLLECTION}' and "
+            "remove the ones that no longer conflict. The pairs are defined in plexadm.comp_review."
+        ),
+        epilog="Example:\n  plexadm collection sync-comp-conflicts",
+    )
+    set_func(sync_comp_conflicts_parser, sync_comp_conflicts)
+
+    sync_fff_orgy_parser = _make_sub(
+        collection_sub,
+        "sync-fff-orgy-review",
+        help=f"Keep '{FFF_ORGY_REVIEW_COLLECTION}' equal to FFF+ orgies crediting fewer than 4 writers.",
+        description=(
+            f"Add every video in both FFF+ and Orgy with fewer than 4 writers to '{FFF_ORGY_REVIEW_COLLECTION}', "
+            "unless one of the writers is TBD, and remove the ones that no longer match."
+        ),
+        epilog="Example:\n  plexadm collection sync-fff-orgy-review",
+    )
+    set_func(sync_fff_orgy_parser, sync_fff_orgy_review)
+
+    create_comp_reviews_parser = _make_sub(
+        collection_sub,
+        "create-comp-reviews",
+        help="Create the missing per-pair '77: Comp Review:' smart collections.",
+        description=(
+            "Create one smart collection, sorted by title, for each conflicting pair in plexadm.comp_review "
+            "that doesn't have one yet. Existing collections are left alone."
+        ),
+        epilog="Example:\n  plexadm collection create-comp-reviews --dry-run",
+    )
+    set_func(create_comp_reviews_parser, create_comp_reviews)
+
     sync_cumshot_absent_parser = _make_sub(
         collection_sub,
         "sync-cumshot-absent",
@@ -2275,14 +2398,12 @@ def _build_collection_commands(sub: Any) -> None:
         f"(default: '{CUMSHOT_ABSENT_REVIEW_COLLECTION}').",
         description=(
             "Add every video that isn't in any Cumshot collection (Facial, Bukkake, Cum In "
-            "Mouth, ...), isn't Solo/Lesbian/FF Only/Female Only (no male performer present, "
-            "so no cumshot to have), and isn't Non-Sexual, to COLLECTION - and remove anything "
-            "in COLLECTION that no longer matches. This is a review/cataloging collection "
-            "only - it never touches Cumshot collection membership itself.\n\n"
-            "Checks both the pre- and post-rename_categories() collection names, so this "
-            "works whether or not that migration has run yet. FF Only/Female Only aren't "
-            "populated by anything today, so the female-only exclusion currently only "
-            "actually excludes Solo/Lesbian.\n\n"
+            "Mouth, ...), isn't Solo or Female Only (no male performer present, so no cumshot "
+            "to have), and isn't Non-Sexual, to COLLECTION - and remove anything in COLLECTION "
+            "that no longer matches. This is a review/cataloging collection only - it never "
+            "touches Cumshot collection membership itself.\n\n"
+            "FF Only and FFF+ are covered by Female Only, so copy them into it first "
+            "(scripts/copy_collections.sh does).\n\n"
             f"Defaults to '{CUMSHOT_ABSENT_REVIEW_COLLECTION}'."
         ),
         epilog="Example:\n  plexadm collection sync-cumshot-absent",

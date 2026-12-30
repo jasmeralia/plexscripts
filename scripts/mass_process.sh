@@ -57,11 +57,21 @@ time "$PLEXADM" stash backfill-tags \
   exit 1
 }
 
-# Flag likely-mistagged '01: Composition: Lesbian' members for review
+# Copy again so anything the backfill just added (e.g. to FF Only or FFF+) reaches Female Only,
+# and the other derived collections, before the review collections below are populated.
+date; time "${SCRIPT_DIR}/copy_collections.sh"
+
+# Flag likely-mistagged '01: Activity: Lesbian' members for review
 date; time "$PLEXADM" collection sync-lesbian-single-writer
 
 # Flag sexual, non-female-only videos with no Cumshot-collection membership for review
 date; time "$PLEXADM" collection sync-cumshot-absent
+
+# Collect videos whose compositions contradict each other
+date; time "$PLEXADM" collection sync-comp-conflicts
+
+# Flag FFF+ orgies crediting fewer than 4 writers
+date; time "$PLEXADM" collection sync-fff-orgy-review
 
 # Flag long indie videos with no Live Stream tag for review - often a livestream recording
 # that's missing the tag

@@ -467,7 +467,7 @@ plexadm collection add-writers "01: Composition: Solo" reference/writers_solo.tx
 
 Writer files are newline-delimited. `--single-writer-only` skips videos with more than one credited
 writer. For Solo, use the dedicated command below, which also skips videos already assigned to any
-other `01: Composition:` collection:
+other `01: Composition:` collection or to `01: Activity: Lesbian`:
 
 ```bash
 plexadm collection add-solo reference/writers_solo.txt
@@ -589,7 +589,7 @@ Prop/Theme/Attributes taxonomy, per the hand-classified table in
 collections that actually exist; anything left unclassified (format tags, a likely studio name,
 etc.) is untouched.
 
-Composition collections (Solo, MMF, FFM, Lesbian, Orgy, ...) are skipped by default -
+Composition collections (Solo, MMF, FFM, Orgy, ...) and Lesbian are skipped by default -
 `plexadm stash backfill-tags` matches these against Stash tags by exact name, so renaming them
 here without also renaming the matching Stash tags would silently break that matching:
 
@@ -624,11 +624,13 @@ collections.
 
 ### Sync Cumshot Absent Review Collection
 
-Add every sexual, non-female-only video with no Cumshot collection (Facial, Bukkake, Cum In
-Mouth, ...) to a review collection, and remove anything that no longer matches. "Non-female-only"
-excludes Solo/Lesbian/FF Only/Female Only - no male performer present, so no cumshot to have -
-and Non-Sexual content is excluded too. Checks both the pre- and post-`rename-categories` name
-for every Cumshot collection, so it works whether or not that migration has run yet:
+Add every video with no Cumshot collection (Facial, Bukkake, Cum In Mouth, ...) to a review
+collection, and remove anything that no longer matches. Only three things are excluded besides
+videos that already have a cumshot: `01: Composition: Solo` and `01: Composition: Female Only` (no
+male performer, so no cumshot to have) and `01: Category: Non-Sexual`. FF Only and FFF+ are covered
+by Female Only, so copy them into it first (`scripts/copy_collections.sh` does, and
+`mass_process.sh` runs it again after the Stash backfill, before this review is populated). Lesbian
+is an activity that also happens in scenes with men, so it excludes nothing:
 
 ```bash
 plexadm collection sync-cumshot-absent "00D: Review: Cumshot Absent"
@@ -639,6 +641,50 @@ The default collection is `00D: Review: Cumshot Absent`:
 ```bash
 plexadm collection sync-cumshot-absent
 ```
+
+## Composition and Activity Taxonomy
+
+`01: Composition:` collections say who is in a scene. `01: Activity: Lesbian` says there is
+girl-girl activity, so it can sit beside FFM, FFFM, Orgy, Reverse Gangbang and so on.
+`scripts/copy_collections.sh` copies FF Only and FFF+ into Female Only, then FF Only, FFF+ and
+Female Only into Lesbian. It also copies the all-female studios into Lesbian and Female Only.
+
+## Composition Review Collections
+
+`77: Comp Review:` collections surface videos whose memberships contradict each other. All of them
+are sorted by title. The pairs are defined in `plexadm/comp_review.py`: every two compositions
+conflict except these:
+
+| Compatible | With |
+|---|---|
+| Female Only | FF Only, FFF+, Orgy, Twosome |
+| Orgy | Gangbang, Reverse Gangbang, FFFM, FFF+, Female Only |
+| Reverse Gangbang | FFFM, Orgy |
+| Twosome | MF Only, TF Only, FF Only, Female Only |
+
+Lesbian conflicts with Solo, MF Only, TF Only, MMF, TTF and Gangbang. Solo conflicts with Female
+Only, so a solo video that is also in Female Only (and therefore Lesbian) shows up for review.
+
+One smart collection exists per conflicting pair, named like `77: Comp Review: Solo/MF Only`.
+Create any that are missing (not part of `mass_process.sh`):
+
+```bash
+plexadm collection create-comp-reviews --dry-run
+plexadm collection create-comp-reviews
+```
+
+Two regular collections are kept in sync by `mass_process.sh`, adding and removing:
+
+```bash
+# '77: Comp Review: All Conflicts' - every video in any conflicting pair
+plexadm collection sync-comp-conflicts
+
+# '77: Comp Review: FFF Only Orgy' - FFF+ and Orgy with fewer than 4 writers and no TBD writer
+plexadm collection sync-fff-orgy-review
+```
+
+`99: LOCKED` videos are never added to or removed from these two, though the smart collections
+still list them.
 
 ## Studio Commands
 

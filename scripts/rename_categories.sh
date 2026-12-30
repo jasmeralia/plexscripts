@@ -3,7 +3,7 @@
 #
 # Renames existing '01: Category:' collections into the Activity/Composition/Cumshot/Prop/
 # Theme/Attributes taxonomy (see plexadm.stash_backfill_tags._EXISTING_CATEGORY_RENAMES).
-# Composition collections (Solo, MMF, FFM, Lesbian, Orgy, ...) were skipped by default until
+# Composition collections (Solo, MMF, FFM, Orgy, ...) and Lesbian were skipped by default until
 # `plexadm stash rename-tags` renamed the matching Stash tags - that migration is complete, so
 # there is nothing left for this script to rename; it now runs as a no-op safety net in case a
 # newly-added "01: Category:" collection ever needs classifying (see

@@ -12,6 +12,10 @@ from plexadm.console import warn
 
 LOCKED_COLLECTION = "99: LOCKED"
 
+# Review collections that are always ordered by title, whether regular or smart.
+TITLE_SORTED_PREFIX = "77:"
+_ALPHA_COLLECTION_SORT = 1  # Plex's collectionSort value for "alphabetical"
+
 # Format/technical-metadata collections, not content descriptors - membership here reflects a
 # fact about the file itself (duration, orientation, rating, studio presence, filename), not a
 # judgment call about the content, so '99: LOCKED' videos should still get tagged into them like
@@ -382,6 +386,20 @@ def rename_collection(collection: Any, new_title: str, *, dry_run: bool = False)
     log_event(AuditEvent(action="rename_collection", level=level, title=new_title, details=details))
 
 
+def sort_collection_by_title(collection: Any, *, dry_run: bool = False) -> bool:
+    """Order a regular collection's items alphabetically; returns False if it already is.
+
+    Smart collections cannot be changed this way - their order is the sort in their filter.
+    """
+    if getattr(collection, "collectionSort", None) == _ALPHA_COLLECTION_SORT:
+        return False
+    if not dry_run:
+        collection.sortUpdate("alpha")
+    level, details = _mutation_level_and_details(dry_run, {"sort": "alpha"})
+    log_event(AuditEvent(action="sort_collection", level=level, title=str(collection.title), details=details))
+    return True
+
+
 def create_collection(section: Any, *, title: str, items: Iterable[Any], dry_run: bool = False) -> int:
     """Create a regular (non-smart) collection seeded with items.
 
@@ -395,10 +413,13 @@ def create_collection(section: Any, *, title: str, items: Iterable[Any], dry_run
         item_list = _drop_locked(item_list)
     if not item_list:
         return 0
+    created = None
     if not dry_run:
-        section.createCollection(title=title, items=item_list)
+        created = section.createCollection(title=title, items=item_list)
     level, details = _mutation_level_and_details(dry_run, {"item_count": len(item_list)})
     log_event(AuditEvent(action="create_manual_collection", level=level, title=title, details=details))
+    if created is not None and title.startswith(TITLE_SORTED_PREFIX):
+        sort_collection_by_title(created)
     return len(item_list)
 
 
@@ -447,6 +468,8 @@ def create_smart_collection(
     dry_run: bool = False,
 ) -> None:
     filters = _resolve_collection_filter(section, filters)
+    if title.startswith(TITLE_SORTED_PREFIX):
+        sort = "titleSort"
     if not dry_run:
         section.createCollection(title=title, smart=True, sort=sort, filters=filters)
     level, details = _mutation_level_and_details(dry_run, {"filters": filters})

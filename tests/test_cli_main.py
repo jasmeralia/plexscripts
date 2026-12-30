@@ -263,15 +263,6 @@ class TestAddDurationCollection:
         assert {"duration>>": 3_600_000} in used
 
 
-class TestCumshotAbsentExclusionNames:
-    def test_excludes_compilations(self) -> None:
-        # A compilation aggregates clips from many separate sources/scenes, so it isn't expected
-        # to carry one single cumshot tag the way a normal scene would.
-        section = MagicMock()
-        section.collections.return_value = []
-        assert "01: Category: Compilation" in cli._cumshot_absent_exclusion_names(section)
-
-
 class TestSyncSmartCollections:
     @staticmethod
     def _video(title: str, studio: str) -> MagicMock:
@@ -479,10 +470,11 @@ class TestAddWritersFile:
         has_orgy = MagicMock(title="Orgy", writers=["Writer A"], collections=["01: Composition: Orgy"])
         has_gangbang = MagicMock(title="Gangbang", writers=["Writer A"], collections=["01: Composition: Gangbang"])
         multi_writer = MagicMock(title="Multi Writer", writers=["Writer A", "Writer B"], collections=[])
+        has_lesbian = MagicMock(title="Lesbian", writers=["Writer A"], collections=["01: Activity: Lesbian"])
         collection = MagicMock(title="01: Composition: Solo")
         ctx = MagicMock()
         ctx.collection.return_value = collection
-        ctx.search.return_value = [solo, has_mmf, has_mf_only, has_orgy, has_gangbang, multi_writer]
+        ctx.search.return_value = [solo, has_mmf, has_mf_only, has_orgy, has_gangbang, has_lesbian, multi_writer]
 
         args = argparse.Namespace(config=None, file="writers_solo.txt", dry_run=False)
         with (

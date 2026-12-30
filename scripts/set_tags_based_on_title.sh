@@ -50,8 +50,8 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 "$PLEXADM" collection add-search "01: Prop: Hot Wax" " wax "
 "$PLEXADM" collection add-search "01: Theme: Interview" " Interview"
 "$PLEXADM" collection add-search "01: Prop: Latex" "latex"
-"$PLEXADM" collection add-search "01: Composition: Lesbian" " gg "
-"$PLEXADM" collection add-search "01: Composition: Lesbian" "Lesbian"
+"$PLEXADM" collection add-search "01: Activity: Lesbian" " gg "
+"$PLEXADM" collection add-search "01: Activity: Lesbian" "Lesbian"
 "$PLEXADM" collection add-search "01: Theme: Live Stream" "club show"
 "$PLEXADM" collection add-search "01: Theme: Live Stream" "cum show"
 "$PLEXADM" collection add-search "01: Theme: Live Stream" "cumshow"
@@ -75,9 +75,10 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 "$PLEXADM" collection add-search "01: Prop: Sex Toys" "toy"
 # Excludes every other composition tag: a title match for "herself"/"myself" is not reliable
 # enough to override a video already confidently tagged as multi-performer content. Prefix-based
-# so newly added "01: Composition:" collections are covered automatically.
-"$PLEXADM" collection add-search "01: Composition: Solo" "herself" --exclude-collection-prefix "01: Composition:"
-"$PLEXADM" collection add-search "01: Composition: Solo" "myself" --exclude-collection-prefix "01: Composition:"
+# so newly added "01: Composition:" collections are covered automatically. Lesbian is an activity
+# outside that prefix, so it is excluded by name.
+"$PLEXADM" collection add-search "01: Composition: Solo" "herself" --exclude-collection-prefix "01: Composition:" --exclude-collection "01: Activity: Lesbian"
+"$PLEXADM" collection add-search "01: Composition: Solo" "myself" --exclude-collection-prefix "01: Composition:" --exclude-collection "01: Activity: Lesbian"
 "$PLEXADM" collection add-search "01: Prop: Strap On" "strap"
 "$PLEXADM" collection add-search "01: Theme: Teacher/Student" "Teacher"
 "$PLEXADM" collection add-search "01: Prop: Water" "shower"

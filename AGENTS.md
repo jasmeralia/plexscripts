@@ -20,6 +20,15 @@ Any video tagged `99: LOCKED` must never have its collection memberships changed
 
 `plexadm.plex.LOCK_BYPASS_COLLECTIONS` lists collections exempt from this guard: `01: Category: Short Videos`, `01: Category: Vertical Video`, `00C: Unrated`, `00A: NO STUDIO`, `01: Category: PPV`. These describe a fact about the file itself (duration, orientation, rating, studio presence, filename) rather than a judgment call about the content, so locked videos still get tagged into them like any other video. Only add a collection to this set if it's similarly a format/technical property, not a content descriptor - anything content-related stays subject to the full lock.
 
+## Composition taxonomy and comp reviews
+
+`01: Activity: Lesbian` is an activity, not a composition: don't treat it as evidence of who is in a
+scene (FFM, orgies and reverse gangbangs can carry it). Which collections contradict each other is
+defined once, in `plexadm/comp_review.py`; add a composition or change compatibility there, and the
+`77: Comp Review:` collections follow. Run `plexadm collection create-comp-reviews` afterwards to
+create new pair collections (a pair that stops conflicting leaves its old collection to delete by
+hand). `77:` collections are sorted by title, which `plexadm.plex` applies on creation.
+
 ## Persistent audit logging
 
 Every real, non-dry-run Plex mutation must go through the centralized helpers in `plexadm.plex`, which write a structured event only after the Plex API call succeeds. Do not call Plex mutation methods directly from commands; add or extend a `plexadm.plex` helper instead. This includes studio and writer edits, collection renames, and smart-collection creation: centralizing those formerly direct `cli.py` call sites also closes their old gap where they bypassed the `99: LOCKED` guard entirely. Audit logging uses one separately configured, non-propagating logger and must not be connected to the root logger or the Stash debug logging.
