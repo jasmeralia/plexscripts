@@ -51,7 +51,8 @@ scenes separate and writes the key to each scene.
 
 `scripts/mass_process.sh` first runs `plexadm library scan`, which starts a scan of the
 configured Plex section and waits for that scan to finish. It then waits five minutes so Plex
-can analyze newly discovered media before continuing with its tagging steps. The script then
+can analyze newly discovered media before continuing with its tagging steps (change the wait with
+`--sleep SECONDS`, described below). The script then
 runs a full reconcile after its Plex tagging steps, then runs
 `plexadm stash backfill-tags` against the refreshed Stash tags before updating review
 collections. Stash storage must be available whenever the full mass-processing script runs. If
@@ -68,7 +69,20 @@ This skips `stash reconcile`, `stash backfill-tags` and the second `copy_collect
 (which only picks up backfill additions), and records the inventory snapshot with
 `--no-stash-ids`, so that snapshot has no Stash scene ids. All other steps, including the review
 collections, still run. The backfill review and report files are left as the last full run wrote
-them. Any other argument is rejected with exit status 2 before anything runs.
+them.
+
+To change the wait after the library scan, pass `--sleep` with a whole number of seconds
+(default `300`; `0` for no wait). `--sleep=SECONDS` works too, and it combines with
+`--no-stash` in either order:
+
+```bash
+bash scripts/mass_process.sh --sleep 60
+bash scripts/mass_process.sh --no-stash --sleep 0
+```
+
+The wait is skipped entirely when `PLEXADM_DRY_RUN` is on, with or without `--sleep`. A missing
+or non-numeric `--sleep` value, or any other argument, is rejected with exit status 2 before
+anything runs.
 The backfill review JSON and markdown report are written under `PLEXADM_REFERENCE_DIR`. In a
 checkout, `scripts/plexadm-env.sh` points it at the checkout's `reference/`; installed scripts
 fall back to `/usr/local/share/plexadm/reference`, matching the other helper scripts.
@@ -967,6 +981,7 @@ Run the full batch:
 ```bash
 bash scripts/mass_process.sh             # everything
 bash scripts/mass_process.sh --no-stash  # skip the Stash steps
+bash scripts/mass_process.sh --sleep 60  # wait 60 seconds after the library scan, not 300
 ```
 
 ## Reference Data

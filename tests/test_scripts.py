@@ -13,16 +13,23 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 LESBIAN = "01: Activity: Lesbian"
 
 
-def _run(script: str, tmp_path: Path, *args: str) -> list[list[str]]:
+def _run(script: str, tmp_path: Path, *args: str, dry_run: bool = True) -> list[list[str]]:
     log = tmp_path / "calls.log"
     fake = tmp_path / "plexadm"
     # One line per call, arguments separated by the unit separator so spaces survive.
     fake.write_text(f"#!/bin/bash\n(IFS=$'\\x1f'; echo \"$*\") >> {shlex.quote(str(log))}\n")
     fake.chmod(0o755)
+    # A fake `sleep` on PATH records the wait in the same log instead of performing it.
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    fake_sleep = fake_bin / "sleep"
+    fake_sleep.write_text(f"#!/bin/bash\n(IFS=$'\\x1f'; echo \"sleep$IFS$*\") >> {shlex.quote(str(log))}\n")
+    fake_sleep.chmod(0o755)
     env = {
         **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
         "PLEXADM": str(fake),
-        "PLEXADM_DRY_RUN": "1",
+        "PLEXADM_DRY_RUN": "1" if dry_run else "0",
         "PLEXADM_REFERENCE_DIR": str(tmp_path),
     }
     subprocess.run(["bash", str(SCRIPTS / script), *args], check=True, env=env, capture_output=True, timeout=60)
@@ -108,5 +115,55 @@ def test_mass_process_rejects_unknown_arguments_before_doing_anything(tmp_path: 
         _run("mass_process.sh", tmp_path, *args)
 
     assert error.value.returncode == 2
-    assert b"Usage: mass_process.sh [--no-stash]" in error.value.stderr
+    assert b"Usage: mass_process.sh [--no-stash] [--sleep SECONDS]" in error.value.stderr
+    assert not (tmp_path / "calls.log").exists()
+
+
+@pytest.mark.parametrize(
+    ("args", "seconds", "stash"),
+    [
+        ((), "300", True),
+        (("--sleep", "0"), "0", True),
+        (("--sleep", "42"), "42", True),
+        (("--sleep=42",), "42", True),
+        (("--no-stash", "--sleep", "7"), "7", False),
+        (("--sleep", "7", "--no-stash"), "7", False),
+    ],
+)
+def test_mass_process_waits_after_the_library_scan(
+    tmp_path: Path, args: tuple[str, ...], seconds: str, stash: bool
+) -> None:
+    calls = _run("mass_process.sh", tmp_path, *args, dry_run=False)
+
+    assert calls[:2] == [["library", "scan"], ["sleep", seconds]]
+    assert [call for call in calls if call[0] == "sleep"] == [["sleep", seconds]]
+    assert any(call[0] == "stash" for call in calls) is stash
+
+
+def test_mass_process_dry_run_does_not_wait_even_with_sleep(tmp_path: Path) -> None:
+    calls = _run("mass_process.sh", tmp_path, "--sleep", "7")
+
+    assert not [call for call in calls if call[0] == "sleep"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--sleep",),
+        ("--sleep", ""),
+        ("--sleep=",),
+        ("--sleep", "abc"),
+        ("--sleep", "-1"),
+        ("--sleep", "1.5"),
+        ("--sleep", "5m"),
+        ("--sleep", "--no-stash"),
+        ("--no-stash", "--sleep"),
+    ],
+)
+def test_mass_process_rejects_bad_sleep_values_before_doing_anything(tmp_path: Path, args: tuple[str, ...]) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _run("mass_process.sh", tmp_path, *args, dry_run=False)
+
+    assert error.value.returncode == 2
+    assert b"--sleep needs a whole number of seconds" in error.value.stderr
     assert not (tmp_path / "calls.log").exists()

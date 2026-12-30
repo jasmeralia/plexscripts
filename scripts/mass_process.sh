@@ -1,18 +1,37 @@
 #!/bin/bash -x
-# Usage: mass_process.sh [--no-stash]
-#   --no-stash  Skip everything that needs Stash: reconcile, backfill-tags (and the second
-#               copy_collections.sh run that picks up its additions), and the Stash scene id
-#               lookup in the inventory snapshot.
+# Usage: mass_process.sh [--no-stash] [--sleep SECONDS]
+#   --no-stash       Skip everything that needs Stash: reconcile, backfill-tags (and the second
+#                    copy_collections.sh run that picks up its additions), and the Stash scene id
+#                    lookup in the inventory snapshot.
+#   --sleep SECONDS  How long to wait after the library scan for Plex to analyze new media
+#                    (default 300; 0 for no wait). Also accepted as --sleep=SECONDS.
+usage() {
+  echo "Usage: mass_process.sh [--no-stash] [--sleep SECONDS]" >&2
+  exit 2
+}
 USE_STASH=1
-for arg in "$@"; do
-  case "$arg" in
+SLEEP_SECONDS=300
+while [ "$#" -gt 0 ]; do
+  case "$1" in
     --no-stash) USE_STASH=0 ;;
+    --sleep | --sleep=*)
+      if [ "$1" = --sleep ]; then
+        SLEEP_SECONDS=${2-}
+        if [ "$#" -gt 1 ]; then shift; fi
+      else
+        SLEEP_SECONDS=${1#*=}
+      fi
+      if ! [[ "$SLEEP_SECONDS" =~ ^[0-9]+$ ]]; then
+        echo "--sleep needs a whole number of seconds, got '${SLEEP_SECONDS}'" >&2
+        usage
+      fi
+      ;;
     *)
-      echo "Unknown argument: '${arg}'" >&2
-      echo "Usage: mass_process.sh [--no-stash]" >&2
-      exit 2
+      echo "Unknown argument: '$1'" >&2
+      usage
       ;;
   esac
+  shift
 done
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck disable=SC1091
@@ -21,11 +40,12 @@ REFERENCE_DIR=${PLEXADM_REFERENCE_DIR:-/usr/local/share/plexadm/reference}
 START_DATE=$(date)
 
 # Scan Plex's configured library and wait for that scan to complete. Then allow Plex
-# five minutes to analyze any newly discovered media before the processing steps.
+# time (--sleep, five minutes by default) to analyze any newly discovered media before the
+# processing steps.
 date; time "$PLEXADM" library scan
 case "${PLEXADM_DRY_RUN,,}" in
   1|true|yes|on) ;;
-  *) date; time sleep 300 ;;
+  *) date; time sleep "$SLEEP_SECONDS" ;;
 esac
 
 # First, set all the writers from the titles
