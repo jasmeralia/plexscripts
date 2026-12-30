@@ -355,7 +355,10 @@ class StashClient:
         """Return this instance's configured stash-box connections (name + endpoint)."""
         return self._gql(_CONFIGURED_STASH_BOXES)["configuration"]["general"]["stashBoxes"]  # type: ignore[no-any-return]
 
+    # Stash trims names on create but not in EQUALS lookups, so each find_or_create_* strips first:
+    # otherwise a padded name misses the existing entity and the create fails as "already exists".
     def find_or_create_performer(self, name: str) -> str:
+        name = name.strip()
         if name in self._performer_cache:
             return self._performer_cache[name]
         data = self._gql(_FIND_PERFORMER, {"name": name})
@@ -369,6 +372,7 @@ class StashClient:
         return pid
 
     def find_or_create_studio(self, name: str) -> str:
+        name = name.strip()
         if name in self._studio_cache:
             return self._studio_cache[name]
         data = self._gql(_FIND_STUDIO, {"name": name})
@@ -382,6 +386,7 @@ class StashClient:
         return sid
 
     def find_or_create_tag(self, name: str) -> str:
+        name = name.strip()
         if name in self._tag_cache:
             return self._tag_cache[name]
         data = self._gql(_FIND_TAG, {"name": name})

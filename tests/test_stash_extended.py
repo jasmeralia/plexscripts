@@ -90,6 +90,27 @@ def test_find_or_create_entities_find_create_and_cache(
     assert client._gql.call_count == 2
 
 
+@pytest.mark.parametrize(
+    ("method", "find_key", "plural", "create_key"),
+    [
+        ("find_or_create_performer", "findPerformers", "performers", "performerCreate"),
+        ("find_or_create_studio", "findStudios", "studios", "studioCreate"),
+        ("find_or_create_tag", "findTags", "tags", "tagCreate"),
+    ],
+)
+def test_find_or_create_entities_ignore_surrounding_whitespace(
+    method: str, find_key: str, plural: str, create_key: str
+) -> None:
+    # Stash trims names on create but not in EQUALS lookups, so a padded name misses the existing
+    # entity and the create is then rejected as "already exists".
+    client = StashClient("http://stash:9999")
+    client._gql = MagicMock(side_effect=[{find_key: {plural: []}}, {create_key: {"id": "9"}}])  # type: ignore[method-assign]
+    assert getattr(client, method)(" Example Name ") == "9"
+    assert [call.args[1] for call in client._gql.call_args_list] == [{"name": "Example Name"}] * 2
+    assert getattr(client, method)("Example Name") == "9"
+    assert client._gql.call_count == 2
+
+
 def test_scene_tag_history_and_merge_mutations_preserve_inputs() -> None:
     client = StashClient("http://stash:9999")
     client._gql = MagicMock()  # type: ignore[method-assign]
