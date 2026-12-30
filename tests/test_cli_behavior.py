@@ -1121,6 +1121,7 @@ class TestArgumentDispatch:
         [
             (["list", "videos", "--writer", "Writer A"], cli.list_videos, "writer", "Writer A"),
             (["collection", "add-title", "Target", "needle"], cli.add_matching_titles, "pattern", "needle"),
+            (["collection", "add-solo", "writers.txt"], cli.add_solo, "file", "writers.txt"),
             (["studio", "rename", "Old", "New"], cli.rename_studio, "new", "New"),
             (["writers", "set-from-titles"], cli.set_writers_from_titles, "writers_command", "set-from-titles"),
             (["writers", "rename", "Unknown", "TBD"], cli.rename_writer, "new", "TBD"),

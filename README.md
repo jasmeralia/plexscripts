@@ -465,12 +465,12 @@ Add all videos matching any writer in a file:
 plexadm collection add-writers "01: Composition: Solo" reference/writers_solo.txt
 ```
 
-Writer files are newline-delimited. Pass `--single-writer-only` to skip videos with more than one
-credited writer - use this for Solo, so a listed performer co-starring in someone else's scene
-doesn't get that scene tagged Solo too:
+Writer files are newline-delimited. `--single-writer-only` skips videos with more than one credited
+writer. For Solo, use the dedicated command below, which also skips videos already assigned to any
+other `01: Composition:` collection:
 
 ```bash
-plexadm collection add-writers --single-writer-only "01: Composition: Solo" reference/writers_solo.txt
+plexadm collection add-solo reference/writers_solo.txt
 ```
 
 ### Copy Between Collections
