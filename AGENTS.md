@@ -53,7 +53,7 @@ Audit logging only ever records what plexadm itself did - it cannot show drift f
 
 ## Running Scripts
 
-Always run `scripts/mass_process.sh` in the background (e.g. `bash scripts/mass_process.sh &> /tmp/mass_process.log &`). It takes several minutes and should not block the terminal.
+Always run `scripts/mass_process.sh` in the background (e.g. `bash scripts/mass_process.sh &> /tmp/mass_process.log &`). It takes several minutes and should not block the terminal. `--no-stash` skips the Stash steps; a new step that needs Stash must be skipped under that flag too.
 
 ## Task Tracking
 

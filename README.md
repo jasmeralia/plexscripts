@@ -56,6 +56,19 @@ runs a full reconcile after its Plex tagging steps, then runs
 `plexadm stash backfill-tags` against the refreshed Stash tags before updating review
 collections. Stash storage must be available whenever the full mass-processing script runs. If
 either Stash command fails, the script stops before subsequent backfill or review updates.
+
+To run without Stash (for example, when it is down or its storage is unavailable), pass
+`--no-stash`:
+
+```bash
+bash scripts/mass_process.sh --no-stash
+```
+
+This skips `stash reconcile`, `stash backfill-tags` and the second `copy_collections.sh` run
+(which only picks up backfill additions), and records the inventory snapshot with
+`--no-stash-ids`, so that snapshot has no Stash scene ids. All other steps, including the review
+collections, still run. The backfill review and report files are left as the last full run wrote
+them. Any other argument is rejected with exit status 2 before anything runs.
 The backfill review JSON and markdown report are written under `PLEXADM_REFERENCE_DIR`. In a
 checkout, `scripts/plexadm-env.sh` points it at the checkout's `reference/`; installed scripts
 fall back to `/usr/local/share/plexadm/reference`, matching the other helper scripts.
@@ -952,7 +965,8 @@ Important scripts:
 Run the full batch:
 
 ```bash
-bash scripts/mass_process.sh
+bash scripts/mass_process.sh             # everything
+bash scripts/mass_process.sh --no-stash  # skip the Stash steps
 ```
 
 ## Reference Data

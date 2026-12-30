@@ -13,7 +13,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 LESBIAN = "01: Activity: Lesbian"
 
 
-def _run(script: str, tmp_path: Path) -> list[list[str]]:
+def _run(script: str, tmp_path: Path, *args: str) -> list[list[str]]:
     log = tmp_path / "calls.log"
     fake = tmp_path / "plexadm"
     # One line per call, arguments separated by the unit separator so spaces survive.
@@ -25,7 +25,7 @@ def _run(script: str, tmp_path: Path) -> list[list[str]]:
         "PLEXADM_DRY_RUN": "1",
         "PLEXADM_REFERENCE_DIR": str(tmp_path),
     }
-    subprocess.run(["bash", str(SCRIPTS / script)], check=True, env=env, capture_output=True, timeout=60)
+    subprocess.run(["bash", str(SCRIPTS / script), *args], check=True, env=env, capture_output=True, timeout=60)
     return [line.split("\x1f") for line in log.read_text().splitlines()]
 
 
@@ -76,3 +76,37 @@ def test_mass_process_copies_into_female_only_after_backfill_and_before_reviews(
     for review in ("sync-cumshot-absent", "sync-comp-conflicts", "sync-fff-orgy-review"):
         assert copies[-1] < calls.index(["collection", review])
     assert ["collection", "create-comp-reviews"] not in calls
+
+
+def test_mass_process_no_stash_skips_only_the_stash_work(tmp_path: Path) -> None:
+    def run(script: str, *args: str) -> list[list[str]]:
+        # Same directory each time so reference paths in the calls match; only the log is reset.
+        (tmp_path / "calls.log").unlink(missing_ok=True)
+        return _run(script, tmp_path, *args)
+
+    default = run("mass_process.sh")
+    no_stash = run("mass_process.sh", "--no-stash")
+    copies = run("copy_collections.sh")
+
+    assert [call[:2] for call in default if call[0] == "stash"] == [["stash", "reconcile"], ["stash", "backfill-tags"]]
+    assert default[-1] == ["inventory", "snapshot"]
+
+    # Expected: the default run, minus the Stash commands and the post-backfill re-copy.
+    expected = [call for call in default if call[0] != "stash"]
+    first_copy = next(i for i, call in enumerate(expected) if call == copies[0])
+    second_copy = next(i for i in range(first_copy + 1, len(expected)) if expected[i] == copies[0])
+    assert expected[second_copy : second_copy + len(copies)] == copies
+    del expected[second_copy : second_copy + len(copies)]
+    expected[-1] = ["inventory", "snapshot", "--no-stash-ids"]
+
+    assert no_stash == expected
+
+
+@pytest.mark.parametrize("args", [("--nostash",), ("--no-stash", "extra"), ("",)])
+def test_mass_process_rejects_unknown_arguments_before_doing_anything(tmp_path: Path, args: tuple[str, ...]) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _run("mass_process.sh", tmp_path, *args)
+
+    assert error.value.returncode == 2
+    assert b"Usage: mass_process.sh [--no-stash]" in error.value.stderr
+    assert not (tmp_path / "calls.log").exists()

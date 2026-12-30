@@ -1,4 +1,19 @@
 #!/bin/bash -x
+# Usage: mass_process.sh [--no-stash]
+#   --no-stash  Skip everything that needs Stash: reconcile, backfill-tags (and the second
+#               copy_collections.sh run that picks up its additions), and the Stash scene id
+#               lookup in the inventory snapshot.
+USE_STASH=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-stash) USE_STASH=0 ;;
+    *)
+      echo "Unknown argument: '${arg}'" >&2
+      echo "Usage: mass_process.sh [--no-stash]" >&2
+      exit 2
+      ;;
+  esac
+done
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck disable=SC1091
 . "${SCRIPT_DIR}/plexadm-env.sh"
@@ -42,24 +57,26 @@ date; time "${SCRIPT_DIR}/set_ppv.sh"
 
 date; time "$PLEXADM" collection sync-no-studio "75: NO STUDIO"
 
-# Reconcile Plex metadata into Stash, then backfill Plex taxonomy from the refreshed Stash tags.
-# Reconcile's full scan and Clean require Stash storage to be available.
-date
-time "$PLEXADM" stash reconcile || {
-  echo "Stash reconcile failed; stopping mass processing before backfill and review updates." >&2
-  exit 1
-}
-date
-time "$PLEXADM" stash backfill-tags \
-  --review-output "${REFERENCE_DIR}/stash_backfill_review.json" \
-  --report-output "${REFERENCE_DIR}/stash_backfill_report.md" || {
-  echo "Stash backfill-tags failed; stopping mass processing before review updates." >&2
-  exit 1
-}
+if [ "$USE_STASH" -eq 1 ]; then
+  # Reconcile Plex metadata into Stash, then backfill Plex taxonomy from the refreshed Stash tags.
+  # Reconcile's full scan and Clean require Stash storage to be available.
+  date
+  time "$PLEXADM" stash reconcile || {
+    echo "Stash reconcile failed; stopping mass processing before backfill and review updates." >&2
+    exit 1
+  }
+  date
+  time "$PLEXADM" stash backfill-tags \
+    --review-output "${REFERENCE_DIR}/stash_backfill_review.json" \
+    --report-output "${REFERENCE_DIR}/stash_backfill_report.md" || {
+    echo "Stash backfill-tags failed; stopping mass processing before review updates." >&2
+    exit 1
+  }
 
-# Copy again so anything the backfill just added (e.g. to FF Only or FFF+) reaches Female Only,
-# and the other derived collections, before the review collections below are populated.
-date; time "${SCRIPT_DIR}/copy_collections.sh"
+  # Copy again so anything the backfill just added (e.g. to FF Only or FFF+) reaches Female Only,
+  # and the other derived collections, before the review collections below are populated.
+  date; time "${SCRIPT_DIR}/copy_collections.sh"
+fi
 
 # Flag likely-mistagged '01: Activity: Lesbian' members for review
 date; time "$PLEXADM" collection sync-lesbian-single-writer
@@ -81,7 +98,11 @@ date; time "$PLEXADM" collection add-duration "00D: Review: Potential Live Strea
 
 # Record every video's current full collection membership, so drift from any source (not just
 # plexadm's own mutations) can be pinpointed by diffing snapshots later.
-date; time "$PLEXADM" inventory snapshot
+SNAPSHOT_ARGS=()
+if [ "$USE_STASH" -eq 0 ]; then
+  SNAPSHOT_ARGS+=(--no-stash-ids)
+fi
+date; time "$PLEXADM" inventory snapshot "${SNAPSHOT_ARGS[@]}"
 
 END_DATE=$(date)
 echo "Start date: ${START_DATE}"
