@@ -118,6 +118,18 @@ def load_config(path: str | Path | None = None) -> PlexConfig:
     )
 
 
+def load_comp_conflict_guard(path: str | Path | None = None) -> bool:
+    """Whether rules that guess a membership skip videos holding something that contradicts it.
+
+    Off unless PLEXADM_COMP_CONFLICT_GUARD or `[rules] comp_conflict_guard` turns it on.
+    """
+    parser = configparser.ConfigParser()
+    parser.read(Path(path).expanduser() if path else default_config_path())
+    return resolve_bool_setting(
+        "PLEXADM_COMP_CONFLICT_GUARD", parser.getboolean("rules", "comp_conflict_guard", fallback=False)
+    )
+
+
 def load_logging_config(path: str | Path | None = None) -> LoggingConfig:
     config_path = Path(path).expanduser() if path else default_config_path()
     parser = configparser.ConfigParser()

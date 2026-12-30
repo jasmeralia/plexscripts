@@ -46,6 +46,7 @@ def test_sync_tags_filters_collections_and_updates_each_scene_once(
     collections = [
         _collection("Smart Collection", smart=True),
         _collection("00A: BROKEN"),
+        _collection("77: Misc Review: CORRUPT?"),
         _collection("01: Category: Excluded"),
         _collection("99: LOCKED"),
         eligible,

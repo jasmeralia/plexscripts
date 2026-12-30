@@ -3,8 +3,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from plexapi.exceptions import BadRequest
 
 from plexadm.audit import AuditEvent
 from plexadm.plex import (
@@ -25,6 +27,7 @@ from plexadm.plex import (
     scan_library,
     set_studio,
     sort_collection_by_title,
+    sort_smart_collection_by_title,
     update_smart_collection_filters,
 )
 
@@ -628,11 +631,11 @@ class TestSetStudioAddWriterRenameCreate:
         video = _video(title="Seed Video", ratingKey=99)
 
         with patch("plexadm.plex.log_event") as mock_log:
-            create_collection(section, title="00D: Review: New", items=[video])
+            create_collection(section, title="00A: New Review", items=[video])
 
-        section.createCollection.assert_called_once_with(title="00D: Review: New", items=[video])
+        section.createCollection.assert_called_once_with(title="00A: New Review", items=[video])
         mock_log.assert_called_once_with(
-            AuditEvent(action="create_manual_collection", title="00D: Review: New", details={"item_count": 1})
+            AuditEvent(action="create_manual_collection", title="00A: New Review", details={"item_count": 1})
         )
 
     def test_create_collection_drops_locked_items(self) -> None:
@@ -645,16 +648,16 @@ class TestSetStudioAddWriterRenameCreate:
         unlocked = _video(title="Unlocked Video", ratingKey=2)
 
         with patch("plexadm.plex.log_event"):
-            create_collection(section, title="00D: Review: New", items=[locked, unlocked])
+            create_collection(section, title="00A: New Review", items=[locked, unlocked])
 
-        section.createCollection.assert_called_once_with(title="00D: Review: New", items=[unlocked])
+        section.createCollection.assert_called_once_with(title="00A: New Review", items=[unlocked])
 
     def test_create_collection_skips_when_lock_guard_removes_every_item(self) -> None:
         section = SimpleNamespace(createCollection=MagicMock())
         locked = _video(title="Locked Video", ratingKey=1, collections=[LOCKED_COLLECTION])
 
         with patch("plexadm.plex.log_event") as mock_log:
-            added_count = create_collection(section, title="00D: Review: New", items=[locked])
+            added_count = create_collection(section, title="00A: New Review", items=[locked])
 
         assert added_count == 0
         section.createCollection.assert_not_called()
@@ -674,14 +677,14 @@ class TestSetStudioAddWriterRenameCreate:
         video = _video(title="Seed Video", ratingKey=99)
 
         with patch("plexadm.plex.log_event") as mock_log:
-            create_collection(section, title="00D: Review: New", items=[video], dry_run=True)
+            create_collection(section, title="00A: New Review", items=[video], dry_run=True)
 
         section.createCollection.assert_not_called()
         mock_log.assert_called_once_with(
             AuditEvent(
                 action="create_manual_collection",
                 level="DEBUG",
-                title="00D: Review: New",
+                title="00A: New Review",
                 details={"item_count": 1, "dry_run": True},
             )
         )
@@ -935,3 +938,148 @@ class TestSetStudioAddWriterRenameCreate:
                 details={"filters": filters, "dry_run": True},
             ),
         ]
+
+
+_URI_ROOT = "server://abc/com.plexapp.plugins.library/library/sections/17/all"
+
+
+def _smart_collection(query: str, title: str = "77: Misc Review: Test") -> MagicMock:
+    return MagicMock(title=title, smart=True, key="/library/collections/5", content=f"{_URI_ROOT}?{query}")
+
+
+def _put_uri(collection: MagicMock) -> str:
+    path = collection._server.query.call_args.args[0]
+    assert urlsplit(path).path == "/library/collections/5/items"
+    assert collection._server.query.call_args.kwargs == {"method": collection._server._session.put}
+    return parse_qs(urlsplit(path).query)["uri"][0]
+
+
+class TestSortSmartCollectionByTitle:
+    def test_rewrites_only_the_sort_parameter_in_place(self) -> None:
+        query = "type=1&sort=addedAt:desc&push=1&title!=Some%20Title&or=1&studio=X&pop=1"
+        collection = _smart_collection(query)
+
+        with patch("plexadm.plex.log_event") as mock_log:
+            assert sort_smart_collection_by_title(collection) is True
+
+        assert _put_uri(collection) == f"{_URI_ROOT}?{query.replace('addedAt:desc', 'titleSort')}"
+        collection.delete.assert_not_called()
+        mock_log.assert_called_once_with(
+            AuditEvent(
+                action="sort_collection",
+                title="77: Misc Review: Test",
+                details={"sort": "titleSort", "old_sort": "addedAt:desc"},
+            )
+        )
+
+    def test_adds_a_sort_to_a_filter_without_one(self) -> None:
+        collection = _smart_collection("type=1&studio=X")
+
+        with patch("plexadm.plex.log_event"):
+            assert sort_smart_collection_by_title(collection) is True
+
+        assert _put_uri(collection) == f"{_URI_ROOT}?type=1&studio=X&sort=titleSort"
+
+    @pytest.mark.parametrize("sort", ["titleSort", "titleSort:asc", "movie.titleSort", "movie.titleSort%3Aasc"])
+    def test_is_a_no_op_when_already_sorted_by_title(self, sort: str) -> None:
+        collection = _smart_collection(f"type=1&sort={sort}&studio=X")
+
+        with patch("plexadm.plex.log_event") as mock_log:
+            assert sort_smart_collection_by_title(collection) is False
+
+        collection._server.query.assert_not_called()
+        mock_log.assert_not_called()
+
+    def test_dry_run_makes_no_call(self) -> None:
+        collection = _smart_collection("type=1&sort=duration:desc")
+
+        with patch("plexadm.plex.log_event"):
+            assert sort_smart_collection_by_title(collection, dry_run=True) is True
+
+        collection._server.query.assert_not_called()
+
+
+class TestRenameIntoTitleSortedPrefix:
+    def test_sorts_a_regular_collection_and_logs_its_new_title(self) -> None:
+        collection = MagicMock(title="00D: Old", smart=False, collectionSort=0)
+        collection.reload.side_effect = lambda: setattr(collection, "title", "77: Misc Review: New")
+
+        with patch("plexadm.plex.log_event") as mock_log:
+            rename_collection(collection, "77: Misc Review: New")
+
+        collection.sortUpdate.assert_called_once_with("alpha")
+        assert [call.args[0].title for call in mock_log.call_args_list] == ["77: Misc Review: New"] * 2
+
+    def test_sorts_a_smart_collection(self) -> None:
+        collection = _smart_collection("type=1&sort=addedAt:desc", title="00D: Old")
+
+        with patch("plexadm.plex.log_event"):
+            rename_collection(collection, "77: Misc Review: New")
+
+        assert _put_uri(collection) == f"{_URI_ROOT}?type=1&sort=titleSort"
+        collection.sortUpdate.assert_not_called()
+
+    def test_leaves_the_order_of_other_renames_alone(self) -> None:
+        collection = _smart_collection("type=1&sort=addedAt:desc", title="00D: Old")
+
+        with patch("plexadm.plex.log_event"):
+            rename_collection(collection, "00A: New")
+
+        collection._server.query.assert_not_called()
+
+
+class TestAddItemsToOrphanedCollection:
+    """Plex eventually deletes the tag behind an emptied regular collection, and from then on
+    answers every add to that collection with a 400. Real bug found live on a review collection.
+    """
+
+    @staticmethod
+    def _orphan(**overrides: object) -> MagicMock:
+        values: dict[str, object] = {"title": "00A: Test Review", "smart": False, "childCount": 0, "collectionSort": 0}
+        values.update(overrides)
+        collection = MagicMock(**values)
+        collection.addItems.side_effect = BadRequest("(400) bad_request; http://plex/library/collections/1/items")
+        return collection
+
+    def test_recreates_the_empty_collection_with_the_items(self) -> None:
+        collection = self._orphan()
+        section = collection.section.return_value
+        video = _video()
+
+        with patch("plexadm.plex.log_event") as log_event:
+            assert add_items(collection, [video]) == 1
+
+        collection.delete.assert_called_once_with()
+        section.createCollection.assert_called_once_with(title="00A: Test Review", items=[video])
+        section.createCollection.return_value.sortUpdate.assert_not_called()
+        actions = [c.args[0].action for c in log_event.call_args_list]
+        assert actions == ["delete_collection", "create_manual_collection", "add"]
+
+    def test_keeps_an_alphabetical_sort(self) -> None:
+        collection = self._orphan(collectionSort=1)
+        section = collection.section.return_value
+        section.createCollection.return_value.collectionSort = 0
+
+        with patch("plexadm.plex.log_event"):
+            add_items(collection, [_video()])
+
+        section.createCollection.return_value.sortUpdate.assert_called_once_with("alpha")
+
+    @pytest.mark.parametrize("overrides", [{"childCount": 3}, {"smart": True}])
+    def test_reraises_unless_the_collection_is_regular_and_empty(self, overrides: dict[str, object]) -> None:
+        collection = self._orphan(**overrides)
+
+        with patch("plexadm.plex.log_event") as log_event, pytest.raises(BadRequest):
+            add_items(collection, [_video()])
+
+        collection.delete.assert_not_called()
+        log_event.assert_not_called()
+
+    def test_reraises_errors_the_server_did_not_send(self) -> None:
+        collection = self._orphan()
+        collection.addItems.side_effect = BadRequest("Can not mix media types when building a collection")
+
+        with patch("plexadm.plex.log_event"), pytest.raises(BadRequest):
+            add_items(collection, [_video()])
+
+        collection.delete.assert_not_called()

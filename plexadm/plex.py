@@ -3,8 +3,11 @@ from __future__ import annotations
 import time
 from collections.abc import Iterable
 from typing import Any
+from urllib.parse import unquote
 
+from plexapi.exceptions import BadRequest
 from plexapi.server import PlexServer
+from plexapi.utils import joinArgs
 
 from plexadm.audit import AuditEvent, log_event
 from plexadm.config import PlexConfig, load_config
@@ -17,6 +20,8 @@ UNRATED_COLLECTION = "76: UNRATED"
 # Review collections that are always ordered by title, whether regular or smart.
 TITLE_SORTED_PREFIX = "77:"
 _ALPHA_COLLECTION_SORT = 1  # Plex's collectionSort value for "alphabetical"
+# Smart filter sort values that already mean "by title, ascending".
+_TITLE_SORTS = frozenset({"titleSort", "titleSort:asc", "movie.titleSort", "movie.titleSort:asc"})
 
 # Format/technical-metadata collections, not content descriptors - membership here reflects a
 # fact about the file itself (duration, orientation, rating, studio presence, filename), not a
@@ -184,13 +189,38 @@ def _mutation_level_and_details(dry_run: bool, details: dict[str, Any]) -> tuple
     return "INFO", details
 
 
+def _add_to_collection(collection: Any, items: list[Any]) -> None:
+    """Add items, recreating the collection if Plex has orphaned it.
+
+    Real bug found live: Plex eventually deletes the database tag behind a regular collection that
+    has been emptied, and then rejects every add to it with a 400. It is not transient, so retrying
+    cannot help; a new collection of the same name gets a new tag. The collection is empty, so only
+    hand-set artwork, summary and the like are lost.
+    """
+    try:
+        collection.addItems(items)
+    except BadRequest as exc:
+        # plexapi also raises BadRequest without asking the server; those start with no status code.
+        if not str(exc).startswith("(400)"):
+            raise
+        collection.reload()
+        if collection.smart or collection.childCount:
+            raise
+        title = str(collection.title)
+        print(warn(f"Plex rejects additions to the empty collection '{title}' - recreating it"))
+        section = collection.section()
+        sorted_by_title = collection.collectionSort == _ALPHA_COLLECTION_SORT
+        delete_collection(collection)
+        create_collection(section, title=title, items=items, sort_by_title=sorted_by_title)
+
+
 def add_items(collection: Any, items: Iterable[Any], *, dry_run: bool = False) -> int:
     item_list = list(items)
     if str(collection.title) not in _LOCK_GUARD_EXEMPT:
         item_list = _drop_locked(item_list)
     if item_list:
         if not dry_run:
-            collection.addItems(item_list)
+            _add_to_collection(collection, item_list)
         level, details = _mutation_level_and_details(dry_run, {})
         for item in item_list:
             log_event(
@@ -379,6 +409,8 @@ def rename_collection(collection: Any, new_title: str, *, dry_run: bool = False)
     Anal" sorted as "01: Category: Anal", grouping it with collections it no longer belongs
     with. A rename with no sort_title override always means "this is now called X", so title and
     sort title should always move together unless a caller explicitly wants something else.
+
+    A rename onto the `77:` prefix also orders the collection's items by title.
     """
     old_title = str(collection.title)
     if not dry_run:
@@ -386,12 +418,19 @@ def rename_collection(collection: Any, new_title: str, *, dry_run: bool = False)
         collection.editSortTitle(new_title)
     level, details = _mutation_level_and_details(dry_run, {"old_title": old_title})
     log_event(AuditEvent(action="rename_collection", level=level, title=new_title, details=details))
+    if new_title.startswith(TITLE_SORTED_PREFIX):
+        if not dry_run:
+            collection.reload()  # so the sort event below carries the new title
+        if collection.smart:
+            sort_smart_collection_by_title(collection, dry_run=dry_run)
+        else:
+            sort_collection_by_title(collection, dry_run=dry_run)
 
 
 def sort_collection_by_title(collection: Any, *, dry_run: bool = False) -> bool:
     """Order a regular collection's items alphabetically; returns False if it already is.
 
-    Smart collections cannot be changed this way - their order is the sort in their filter.
+    Smart collections cannot be changed this way - see `sort_smart_collection_by_title`.
     """
     if getattr(collection, "collectionSort", None) == _ALPHA_COLLECTION_SORT:
         return False
@@ -402,7 +441,35 @@ def sort_collection_by_title(collection: Any, *, dry_run: bool = False) -> bool:
     return True
 
 
-def create_collection(section: Any, *, title: str, items: Iterable[Any], dry_run: bool = False) -> int:
+def sort_smart_collection_by_title(collection: Any, *, dry_run: bool = False) -> bool:
+    """Order a smart collection by title; returns False if it already is.
+
+    A smart collection's order is the sort in its filter URI. Only that parameter is rewritten, in
+    place, so the rest of the filter, the ratingKey and any artwork survive. Membership of a filter
+    with a `limit` depends on its sort, so changing one changes which videos it holds.
+    """
+    base, _, query = str(collection.content).partition("?")
+    params = query.split("&")
+    # Plex hands the value back URL-encoded ("titleSort%3Aasc").
+    old_sort = next((unquote(param.removeprefix("sort=")) for param in params if param.startswith("sort=")), None)
+    if old_sort in _TITLE_SORTS:
+        return False
+    if old_sort is None:
+        params.append("sort=titleSort")
+    else:
+        params = ["sort=titleSort" if param.startswith("sort=") else param for param in params]
+    if not dry_run:
+        server = collection._server
+        uri = f"{base}?{'&'.join(params)}"
+        server.query(f"{collection.key}/items{joinArgs({'uri': uri})}", method=server._session.put)
+    level, details = _mutation_level_and_details(dry_run, {"sort": "titleSort", "old_sort": old_sort})
+    log_event(AuditEvent(action="sort_collection", level=level, title=str(collection.title), details=details))
+    return True
+
+
+def create_collection(
+    section: Any, *, title: str, items: Iterable[Any], dry_run: bool = False, sort_by_title: bool = False
+) -> int:
     """Create a regular (non-smart) collection seeded with items.
 
     Plex requires at least one item to create a manual collection at all - there's no "create
@@ -420,7 +487,7 @@ def create_collection(section: Any, *, title: str, items: Iterable[Any], dry_run
         created = section.createCollection(title=title, items=item_list)
     level, details = _mutation_level_and_details(dry_run, {"item_count": len(item_list)})
     log_event(AuditEvent(action="create_manual_collection", level=level, title=title, details=details))
-    if created is not None and title.startswith(TITLE_SORTED_PREFIX):
+    if created is not None and (sort_by_title or title.startswith(TITLE_SORTED_PREFIX)):
         sort_collection_by_title(created)
     return len(item_list)
 

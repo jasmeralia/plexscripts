@@ -12,7 +12,7 @@ from plexadm.stash import StashClient
 
 log = logging.getLogger(__name__)
 
-_SKIP_COLLECTIONS = {"00A: BROKEN", "00D: Review: CORRUPT?"}
+_SKIP_COLLECTIONS = {"00A: BROKEN", "77: Misc Review: CORRUPT?"}
 _SKIP_PREFIXES = ("01: Category:", "01: Hair:", "02: Studio:", "03: Star:", "99:")
 _PREFIX_RE = re.compile(r"^\d{2}[A-Z]?: ")
 

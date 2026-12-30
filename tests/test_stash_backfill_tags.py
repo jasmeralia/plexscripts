@@ -4,6 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from plexadm.stash import StashClient
 from plexadm.stash_backfill_tags import (
     _COMPOSITION_TAG_RENAMES,
@@ -1809,6 +1811,48 @@ class TestBackfillIntegration:
         assert "Mode: DRY RUN (no Plex changes made)" in report
         assert "| 01: Composition: Solo | 1 |" in report
         assert "_No ambiguous scenes this run._" in report
+
+    @pytest.mark.parametrize(
+        "stash_tag", [{"name": "Activity: Lesbian"}, {"name": "Lesbian Action", "stash_ids": [{}]}]
+    )
+    def test_stale_stash_tag_does_not_add_a_conflicting_collection(
+        self, stash_tag: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PLEXADM_COMP_CONFLICT_GUARD", "1")
+        # Real bug found live: Stash tags are only ever added by reconcile, so a membership
+        # removed in Plex stays tagged in Stash and was added straight back from there.
+        path = "/data/NSFW Scenes/Test/test.mp4"
+        video = _mock_video(locations=[path], collections=["01: Composition: Solo"])
+        tag = {"id": "1", **stash_tag}
+        stash = MagicMock()
+        stash.all_scenes.return_value = {path: {"id": "7", "files": [{"path": path}], "tags": [tag]}}
+        stash.all_tags.return_value = [tag]
+        stash.configured_stash_boxes.return_value = []
+        collection = SimpleNamespace(title="01: Activity: Lesbian")
+        plex_ctx = MagicMock()
+        plex_ctx.section.collections.return_value = [collection]
+        plex_ctx.all_videos.return_value = [video]
+        plex_ctx.collection.return_value = collection
+        args = SimpleNamespace(
+            config="config.ini",
+            dry_run=True,
+            limit=None,
+            path=None,
+            log_level="WARNING",
+            report_output=tmp_path / "report.md",
+            review_output=tmp_path / "review.json",
+            stash_endpoint="http://stash:9999",
+        )
+
+        with (
+            patch("plexadm.stash_backfill_tags.load_config", return_value=SimpleNamespace(stash_endpoint=None)),
+            patch("plexadm.stash_backfill_tags.StashClient", return_value=stash),
+            patch("plexadm.stash_backfill_tags.PlexContext", return_value=plex_ctx),
+            patch("plexadm.stash_backfill_tags.add_items", return_value=0) as add_items,
+        ):
+            assert backfill_tags(args) == 0
+
+        add_items.assert_called_once_with(collection, [], dry_run=True)
 
     def test_remove_candidates_are_only_written_to_review(self, tmp_path: Path) -> None:
         # Solo (from Stash) contradicting an existing MF Only membership - a still-valid

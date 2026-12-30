@@ -24,6 +24,7 @@ from plexadm.comp_review import (
     LESBIAN_COLLECTION,
     composition_collection,
     conflict_pairs,
+    conflicting_collections,
 )
 from plexadm.completion import (
     complete_collections,
@@ -31,7 +32,12 @@ from plexadm.completion import (
     complete_writers,
     write_completion_cache,
 )
-from plexadm.config import load_inventory_config, load_logging_config, resolve_bool_setting
+from plexadm.config import (
+    load_comp_conflict_guard,
+    load_inventory_config,
+    load_logging_config,
+    resolve_bool_setting,
+)
 from plexadm.console import fail, info, ok, warn
 from plexadm.dupes_report import DEFAULT_DUPES_BASE_DIR, _translate_path
 from plexadm.dupes_report import dupes_report as tools_dupes_report
@@ -66,8 +72,9 @@ from plexadm.stash_sync_tags import sync_tags as stash_sync_tags
 from plexadm.writers import missing_title_writers, read_writer_file, replace_writer_in_title, writers_from_title
 
 INDEPENDENT_STUDIO = "Independent Content"
-LESBIAN_SINGLE_WRITER_REVIEW_COLLECTION = "00D: Review: Lesbian Single-Writer"
-CUMSHOT_ABSENT_REVIEW_COLLECTION = "00D: Review: Cumshot Absent"
+MISC_REVIEW_PREFIX = "77: Misc Review: "
+LESBIAN_SINGLE_WRITER_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}Lesbian Single-Writer"
+CUMSHOT_ABSENT_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}Cumshot Absent"
 PPV_COLLECTION = "01: Category: PPV"
 PPV_FILENAME_PATTERN = "*- PPV *"
 SOLO_COLLECTION = composition_collection("Solo")
@@ -182,6 +189,26 @@ def video_has_exact_writer(video: Any, name: str) -> bool:
     return any(str(writer).lower() == name.lower() for writer in getattr(video, "writers", []) or [])
 
 
+def without_comp_conflicts(videos: list[Any], target: str, config_path: str | None) -> list[Any]:
+    """Drop videos already holding something that contradicts `target`, if the guard is on.
+
+    For rules that only guess at a composition (a studio, a word in the title, a Stash tag): what a
+    video already has wins. Without this, a membership removed to resolve a comp review conflict is
+    added straight back on the next run. Off by default - see `load_comp_conflict_guard`.
+    """
+    if not load_comp_conflict_guard(config_path):
+        return videos
+    conflicting = conflicting_collections(target)
+    kept = []
+    for video in videos:
+        clashes = sorted(collection_titles(video) & conflicting)
+        if clashes:
+            print(warn(f"Not adding '{video.title}' to '{target}' - it conflicts with '{', '.join(clashes)}'"))
+        else:
+            kept.append(video)
+    return kept
+
+
 def add_matching_titles(args: argparse.Namespace) -> int:
     ctx = build_context(args)
     collection = ctx.collection(args.collection)
@@ -218,6 +245,7 @@ def add_search_results(args: argparse.Namespace) -> int:
         results = [
             video for video in results if not any(title.startswith(prefixes) for title in collection_titles(video))
         ]
+    results = without_comp_conflicts(results, str(collection.title), args.config)
     for index, video in enumerate(results, 1):
         print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{collection.title}'"))
     added = add_items(collection, results, dry_run=args.dry_run)
@@ -307,11 +335,57 @@ def copy_studio(args: argparse.Namespace) -> int:
     ctx = build_context(args)
     target = ctx.collection(args.collection)
     filters = and_filter({"studio": args.studio}, not_in_collection(target.title))
-    results = ctx.search(filters=filters, reload=True)
+    results = without_comp_conflicts(ctx.search(filters=filters, reload=True), str(target.title), args.config)
     for index, video in enumerate(results, 1):
         print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{target.title}'"))
     added = add_items(target, results, dry_run=args.dry_run)
     print(info(f"{len(results)} matches found, {added} collections added.{dry_run_note(args)}"))
+    return 0
+
+
+def _headcount_compositions(writer_count: int) -> tuple[str, ...]:
+    """Compositions for a scene of `writer_count` credited women and one uncredited man."""
+    if writer_count == 2:
+        return ("FFM",)
+    if writer_count == 3:
+        return ("FFFM", "Reverse Gangbang", "Orgy")
+    return ("Reverse Gangbang", "Orgy")
+
+
+def add_studio_headcount(args: argparse.Namespace) -> int:
+    """Tag a studio whose writers are the women only, with one man in every scene. Add-only.
+
+    Every such scene has at least two women and the studio's filenames name them all, so fewer than
+    two writers is bad data: those videos get nothing, and the command fails once the rest are done.
+    """
+    ctx = build_context(args)
+    videos = ctx.search(filters={"studio": args.studio}, reload=True)
+    pending: dict[str, list[Any]] = {name: [] for name in ("FFM", "FFFM", "Reverse Gangbang", "Orgy")}
+    collections = {name: ctx.collection(composition_collection(name)) for name in pending}
+    unidentified, undercredited = [], []
+    for video in videos:
+        writers = [str(writer).strip() for writer in getattr(video, "writers", None) or []]
+        if len(writers) < 2:
+            undercredited.append(f"'{video.title}' ({len(writers)} writer{'' if len(writers) == 1 else 's'})")
+            continue
+        if any(writer.lower() == "tbd" for writer in writers):
+            unidentified.append(video)
+        for name in _headcount_compositions(len(writers)):
+            if not has_collection(video, collections[name].title):
+                pending[name].append(video)
+    for name, matches in pending.items():
+        target = collections[name]
+        for video in matches:
+            print(warn(f"'{video.title}' needs to be added to '{target.title}'"))
+        added = add_items(target, matches, dry_run=args.dry_run)
+        print(info(f"{len(matches)} matches found, {added} added to '{target.title}'.{dry_run_note(args)}"))
+    titles = f": {'; '.join(str(video.title) for video in unidentified)}" if unidentified else ""
+    print(info(f"{len(unidentified)} with a TBD writer{titles}"))
+    if undercredited:
+        raise ValueError(
+            f"{len(undercredited)} '{args.studio}' video(s) credit fewer than 2 writers and were not tagged - "
+            f"fix their writers:\n  " + "\n  ".join(undercredited)
+        )
     return 0
 
 
@@ -754,6 +828,9 @@ def list_collections(args: argparse.Namespace) -> int:
         reload_if_partial(collection)
         title = str(collection.title)
         if args.pattern and args.pattern.lower() not in title.lower():
+            continue
+        if getattr(args, "no_count", False):
+            print(title)
             continue
         try:
             count = len(collection.items())
@@ -1855,18 +1932,26 @@ def _build_list_commands(sub: Any) -> None:
     collections = _make_sub(
         list_sub,
         "collections",
-        help="List collections in the library, with item counts.",
+        help="List collections in the library, optionally with item counts.",
         description=(
             "Print '<count>: <name>' for every collection in the library.\n"
-            "Pass a substring to filter the collection name (case-insensitive)."
+            "Pass a substring to filter the collection name (case-insensitive).\n"
+            "Use --no-count to print only collection names without loading their videos."
         ),
-        epilog="Example:\n  plexadm list collections '01: Category'",
+        epilog=(
+            "Examples:\n  plexadm list collections '01: Category'\n  plexadm list collections --no-count '01: Category'"
+        ),
     )
     collections.add_argument(
         "pattern",
         nargs="?",
         metavar="PATTERN",
         help="Optional case-insensitive substring filter on collection name.",
+    )
+    collections.add_argument(
+        "--no-count",
+        action="store_true",
+        help="Print collection names without their video counts.",
     )
     set_func(collections, list_collections)
 
@@ -2141,6 +2226,20 @@ def _build_collection_commands(sub: Any) -> None:
     copy_studio_parser.add_argument("collection", metavar="COLLECTION", help="Target collection name.")
     set_func(copy_studio_parser, copy_studio)
 
+    headcount_parser = _make_sub(
+        collection_sub,
+        "add-studio-headcount",
+        help="Tag a studio's compositions from the number of credited writers.",
+        description=(
+            "For a studio whose writers are the women only, with one man in every scene: 2 writers is FFM; 3 is "
+            "FFFM, Reverse Gangbang and Orgy; 4 or more is Reverse Gangbang and Orgy. Only adds. Fails, after "
+            "tagging the others, if any video credits fewer than 2 writers."
+        ),
+        epilog="Example:\n  plexadm collection add-studio-headcount 'Angels Love'",
+    )
+    headcount_parser.add_argument("studio", metavar="STUDIO", help="Studio name to filter by.")
+    set_func(headcount_parser, add_studio_headcount)
+
     remove_title = _make_sub(
         collection_sub,
         "remove-title",
@@ -2169,7 +2268,7 @@ def _build_collection_commands(sub: Any) -> None:
         epilog=(
             "Examples:\n"
             "  plexadm collection add-duration '01: Duration: Short' --max-duration-ms 60000\n"
-            "  plexadm collection add-duration '00D: Review: Indie Long No Livestream' "
+            "  plexadm collection add-duration '77: Misc Review: Indie Long No Livestream' "
             "--min-duration-ms 3600000 "
             '--filters \'{"studio": "Independent Content", "collection!": "01: Theme: Live Stream"}\''
         ),
@@ -2598,8 +2697,8 @@ def _build_smart_collection_commands(sub: Any) -> None:
         ),
         epilog=(
             "Example:\n"
-            "  plexadm smart-collections clone '00D: Review: No Hair Color' "
-            "'00D: Review: No Hair Color (Indie)' --add-filter '{\"studio\": \"Independent\"}'"
+            "  plexadm smart-collections clone '77: Misc Review: No Hair Color' "
+            "'77: Misc Review: No Hair Color (Indie)' --add-filter '{\"studio\": \"Independent\"}'"
         ),
     )
     clone.add_argument("source", metavar="SOURCE", help="Existing smart collection to clone from.")

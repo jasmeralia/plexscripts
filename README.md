@@ -51,11 +51,38 @@ scenes separate and writes the key to each scene.
 
 `scripts/mass_process.sh` first runs `plexadm library scan`, which starts a scan of the
 configured Plex section and waits for that scan to finish. It then waits five minutes so Plex
-can analyze newly discovered media before continuing with its tagging steps. The script then
+can analyze newly discovered media before continuing with its tagging steps (change the wait with
+`--sleep SECONDS`, described below). The script then
 runs a full reconcile after its Plex tagging steps, then runs
 `plexadm stash backfill-tags` against the refreshed Stash tags before updating review
 collections. Stash storage must be available whenever the full mass-processing script runs. If
 either Stash command fails, the script stops before subsequent backfill or review updates.
+
+To run without Stash (for example, when it is down or its storage is unavailable), pass
+`--no-stash`:
+
+```bash
+bash scripts/mass_process.sh --no-stash
+```
+
+This skips `stash reconcile`, `stash backfill-tags` and the second `copy_collections.sh` run
+(which only picks up backfill additions), and records the inventory snapshot with
+`--no-stash-ids`, so that snapshot has no Stash scene ids. All other steps, including the review
+collections, still run. The backfill review and report files are left as the last full run wrote
+them.
+
+To change the wait after the library scan, pass `--sleep` with a whole number of seconds
+(default `300`; `0` for no wait). `--sleep=SECONDS` works too, and it combines with
+`--no-stash` in either order:
+
+```bash
+bash scripts/mass_process.sh --sleep 60
+bash scripts/mass_process.sh --no-stash --sleep 0
+```
+
+The wait is skipped entirely when `PLEXADM_DRY_RUN` is on, with or without `--sleep`. A missing
+or non-numeric `--sleep` value, or any other argument, is rejected with exit status 2 before
+anything runs.
 The backfill review JSON and markdown report are written under `PLEXADM_REFERENCE_DIR`. In a
 checkout, `scripts/plexadm-env.sh` points it at the checkout's `reference/`; installed scripts
 fall back to `/usr/local/share/plexadm/reference`, matching the other helper scripts.
@@ -312,11 +339,23 @@ List collections with item counts:
 plexadm list collections
 ```
 
+List collection names without loading video counts:
+
+```bash
+plexadm list collections --no-count
+```
+
 Filter collection titles:
 
 ```bash
 plexadm list collections "01: Category:"
 plexadm list collections "03: Star:"
+```
+
+Combine a pattern with `--no-count` to list only matching collection names:
+
+```bash
+plexadm list collections --no-count "01: Category:"
 ```
 
 ### Studios
@@ -491,6 +530,25 @@ Add all videos from a studio to a collection:
 plexadm collection copy-studio "Tushy" "01: Category: Anal"
 ```
 
+### Tag A Studio By Writer Count
+
+For a studio whose writers are the women only, with one man in every scene:
+
+```bash
+plexadm collection add-studio-headcount "Angels Love"
+```
+
+| Credited writers | Added to |
+|---|---|
+| 2 | FFM |
+| 3 | FFFM, Reverse Gangbang, Orgy |
+| 4 or more | Reverse Gangbang, Orgy |
+
+It only adds. A video with fewer than 2 credited writers is bad data: it gets nothing, and after
+tagging the rest the command names it and exits non-zero. That stops `copy_collections.sh`, and
+`mass_process.sh` with it, leaving the error as the last thing in the output. Fix the writers and run
+again. Videos with a `TBD` writer are counted and listed.
+
 ### Remove By Title
 
 Remove matching videos from a collection:
@@ -633,10 +691,10 @@ by Female Only, so copy them into it first (`scripts/copy_collections.sh` does, 
 is an activity that also happens in scenes with men, so it excludes nothing:
 
 ```bash
-plexadm collection sync-cumshot-absent "00D: Review: Cumshot Absent"
+plexadm collection sync-cumshot-absent "77: Misc Review: Cumshot Absent"
 ```
 
-The default collection is `00D: Review: Cumshot Absent`:
+The default collection is `77: Misc Review: Cumshot Absent`:
 
 ```bash
 plexadm collection sync-cumshot-absent
@@ -648,6 +706,32 @@ plexadm collection sync-cumshot-absent
 girl-girl activity, so it can sit beside FFM, FFFM, Orgy, Reverse Gangbang and so on.
 `scripts/copy_collections.sh` copies FF Only and FFF+ into Female Only, then FF Only, FFF+ and
 Female Only into Lesbian. It also copies the all-female studios into Lesbian and Female Only.
+
+Rules that only guess from a studio, a title or a Stash tag (`collection copy-studio`,
+`collection add-search` and `stash backfill-tags`) can be told to skip a video that already holds
+something conflicting with the target (see below), printing a `Not adding ...` line. This guard is
+**off by default**. Turn it on for one run with `PLEXADM_COMP_CONFLICT_GUARD=1`, for example
+`PLEXADM_COMP_CONFLICT_GUARD=1 scripts/mass_process.sh`, or for good in the config file:
+
+```ini
+[rules]
+comp_conflict_guard = true
+```
+
+The environment variable wins when both are set. With the guard on, removing a membership to resolve
+a conflict sticks, as long as the membership you keep is one that conflicts with it. With it off,
+use `99: LOCKED` to stop a rule adding something back. `collection copy` is never guarded: it copies
+what a video is already tagged as, so a contradiction there is meant to show up for review.
+
+Plex rejects (HTTP 400) every addition to a regular collection that has stayed empty long enough
+for Plex to clean up the database tag behind it. plexadm recreates such a collection with the new
+items; it has no members to lose, but hand-set artwork or a summary would be.
+
+## Review Collections
+
+Review collections share the `77:` prefix, and every `77:` collection is ordered by title, whether
+regular or smart: plexadm applies that when it creates one or renames one onto the prefix.
+`77: Misc Review:` holds the one-off reviews, `77: Comp Review:` the composition conflicts below.
 
 ## Composition Review Collections
 
@@ -809,7 +893,7 @@ plexadm smart-collections rename "^Old Prefix: " "New Prefix: "
 Clone an existing smart collection under a new name, AND-combining its filters with an extra one:
 
 ```bash
-plexadm smart-collections clone "00D: Review: No Hair Color" "00D: Review: No Hair Color (Indie)" \
+plexadm smart-collections clone "77: Misc Review: No Hair Color" "77: Misc Review: No Hair Color (Indie)" \
   --add-filter '{"studio": "Independent"}'
 ```
 
@@ -952,7 +1036,9 @@ Important scripts:
 Run the full batch:
 
 ```bash
-bash scripts/mass_process.sh
+bash scripts/mass_process.sh             # everything
+bash scripts/mass_process.sh --no-stash  # skip the Stash steps
+bash scripts/mass_process.sh --sleep 60  # wait 60 seconds after the library scan, not 300
 ```
 
 ## Reference Data

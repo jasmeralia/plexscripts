@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from plexadm.config import InventoryConfig, load_inventory_config, load_logging_config, resolve_bool_setting
+from plexadm.config import (
+    InventoryConfig,
+    load_comp_conflict_guard,
+    load_inventory_config,
+    load_logging_config,
+    resolve_bool_setting,
+)
 
 
 class TestResolveBoolSetting:
@@ -68,3 +76,23 @@ class TestLoadInventoryConfig:
 
         with pytest.raises(KeyError):
             load_inventory_config(config_path)
+
+
+@pytest.mark.parametrize(
+    ("config_line", "env", "expected"),
+    [
+        (None, None, False),
+        ("comp_conflict_guard = true", None, True),
+        ("comp_conflict_guard = true", "0", False),
+        (None, "1", True),
+    ],
+)
+def test_comp_conflict_guard_is_off_unless_configured(
+    config_line: str | None, env: str | None, expected: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "guard.ini"
+    config.write_text(f"[rules]\n{config_line}\n" if config_line else "", encoding="utf-8")
+    if env is not None:
+        monkeypatch.setenv("PLEXADM_COMP_CONFLICT_GUARD", env)
+
+    assert load_comp_conflict_guard(config) is expected
