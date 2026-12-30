@@ -247,7 +247,7 @@ class TestAddDurationCollection:
     def test_min_only_does_not_apply_the_short_video_default(self) -> None:
         # Real risk: silently keeping the old 90s default max bound alongside an explicit
         # --min-duration-ms would make min > max, so the query would always return nothing.
-        collection = MagicMock(title="00D: Review: Indie Long No Livestream")
+        collection = MagicMock(title="77: Misc Review: Indie Long No Livestream")
         ctx = MagicMock()
         ctx.collection.return_value = collection
         ctx.search.return_value = []
@@ -255,7 +255,7 @@ class TestAddDurationCollection:
         args = argparse.Namespace(
             config=None,
             dry_run=False,
-            collection="00D: Review: Indie Long No Livestream",
+            collection="77: Misc Review: Indie Long No Livestream",
             max_duration_ms=None,
             min_duration_ms=3_600_000,
             filters=None,
@@ -269,7 +269,7 @@ class TestAddDurationCollection:
         assert not any("duration<<" in part for part in used)
 
     def test_ad_hoc_filters_json_is_and_combined_with_the_duration_bound(self) -> None:
-        collection = MagicMock(title="00D: Review: Indie Long No Livestream")
+        collection = MagicMock(title="77: Misc Review: Indie Long No Livestream")
         ctx = MagicMock()
         ctx.collection.return_value = collection
         ctx.search.return_value = []
@@ -277,7 +277,7 @@ class TestAddDurationCollection:
         args = argparse.Namespace(
             config=None,
             dry_run=False,
-            collection="00D: Review: Indie Long No Livestream",
+            collection="77: Misc Review: Indie Long No Livestream",
             max_duration_ms=None,
             min_duration_ms=3_600_000,
             filters='{"studio": "Independent Content", "collection!": "01: Theme: Live Stream"}',
@@ -618,7 +618,7 @@ class TestRetargetWriterPpv:
 
 class TestCloneSmartCollection:
     def test_and_combines_source_filters_with_add_filter(self) -> None:
-        source = MagicMock(title="00D: Review: No Hair Color", smart=True)
+        source = MagicMock(title="77: Misc Review: No Hair Color", smart=True)
         source.filters.return_value = {
             "sort": ["movie.titleSort"],
             "filters": {"and": [{"collection!": "129138"}]},
@@ -630,8 +630,8 @@ class TestCloneSmartCollection:
         args = argparse.Namespace(
             config=None,
             dry_run=False,
-            source="00D: Review: No Hair Color",
-            target="00D: Review: No Hair Color (Indie)",
+            source="77: Misc Review: No Hair Color",
+            target="77: Misc Review: No Hair Color (Indie)",
             add_filter='{"studio": "Independent"}',
         )
 
@@ -643,7 +643,7 @@ class TestCloneSmartCollection:
 
         mock_create.assert_called_once_with(
             ctx.section,
-            title="00D: Review: No Hair Color (Indie)",
+            title="77: Misc Review: No Hair Color (Indie)",
             sort=["movie.titleSort"],
             filters={"and": [{"and": [{"collection!": "129138"}]}, {"studio": "Independent"}]},
             dry_run=False,

@@ -67,8 +67,9 @@ from plexadm.stash_sync_tags import sync_tags as stash_sync_tags
 from plexadm.writers import missing_title_writers, read_writer_file, replace_writer_in_title, writers_from_title
 
 INDEPENDENT_STUDIO = "Independent Content"
-LESBIAN_SINGLE_WRITER_REVIEW_COLLECTION = "00D: Review: Lesbian Single-Writer"
-CUMSHOT_ABSENT_REVIEW_COLLECTION = "00D: Review: Cumshot Absent"
+MISC_REVIEW_PREFIX = "77: Misc Review: "
+LESBIAN_SINGLE_WRITER_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}Lesbian Single-Writer"
+CUMSHOT_ABSENT_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}Cumshot Absent"
 PPV_COLLECTION = "01: Category: PPV"
 PPV_FILENAME_PATTERN = "*- PPV *"
 SOLO_COLLECTION = composition_collection("Solo")
@@ -2189,7 +2190,7 @@ def _build_collection_commands(sub: Any) -> None:
         epilog=(
             "Examples:\n"
             "  plexadm collection add-duration '01: Duration: Short' --max-duration-ms 60000\n"
-            "  plexadm collection add-duration '00D: Review: Indie Long No Livestream' "
+            "  plexadm collection add-duration '77: Misc Review: Indie Long No Livestream' "
             "--min-duration-ms 3600000 "
             '--filters \'{"studio": "Independent Content", "collection!": "01: Theme: Live Stream"}\''
         ),
@@ -2618,8 +2619,8 @@ def _build_smart_collection_commands(sub: Any) -> None:
         ),
         epilog=(
             "Example:\n"
-            "  plexadm smart-collections clone '00D: Review: No Hair Color' "
-            "'00D: Review: No Hair Color (Indie)' --add-filter '{\"studio\": \"Independent\"}'"
+            "  plexadm smart-collections clone '77: Misc Review: No Hair Color' "
+            "'77: Misc Review: No Hair Color (Indie)' --add-filter '{\"studio\": \"Independent\"}'"
         ),
     )
     clone.add_argument("source", metavar="SOURCE", help="Existing smart collection to clone from.")

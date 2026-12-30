@@ -660,10 +660,10 @@ by Female Only, so copy them into it first (`scripts/copy_collections.sh` does, 
 is an activity that also happens in scenes with men, so it excludes nothing:
 
 ```bash
-plexadm collection sync-cumshot-absent "00D: Review: Cumshot Absent"
+plexadm collection sync-cumshot-absent "77: Misc Review: Cumshot Absent"
 ```
 
-The default collection is `00D: Review: Cumshot Absent`:
+The default collection is `77: Misc Review: Cumshot Absent`:
 
 ```bash
 plexadm collection sync-cumshot-absent
@@ -686,6 +686,12 @@ there is meant to show up for review.
 Plex rejects (HTTP 400) every addition to a regular collection that has stayed empty long enough
 for Plex to clean up the database tag behind it. plexadm recreates such a collection with the new
 items; it has no members to lose, but hand-set artwork or a summary would be.
+
+## Review Collections
+
+Review collections share the `77:` prefix, and every `77:` collection is ordered by title, whether
+regular or smart: plexadm applies that when it creates one or renames one onto the prefix.
+`77: Misc Review:` holds the one-off reviews, `77: Comp Review:` the composition conflicts below.
 
 ## Composition Review Collections
 
@@ -847,7 +853,7 @@ plexadm smart-collections rename "^Old Prefix: " "New Prefix: "
 Clone an existing smart collection under a new name, AND-combining its filters with an extra one:
 
 ```bash
-plexadm smart-collections clone "00D: Review: No Hair Color" "00D: Review: No Hair Color (Indie)" \
+plexadm smart-collections clone "77: Misc Review: No Hair Color" "77: Misc Review: No Hair Color (Indie)" \
   --add-filter '{"studio": "Independent"}'
 ```
 
