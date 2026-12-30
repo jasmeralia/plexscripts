@@ -84,17 +84,13 @@ def test_cumshot_absent_exclusion_names_covers_every_live_cumshot_collection() -
     names = _cumshot_absent_exclusion_names(section)
     assert "01: Cumshot: Facial" in names
     assert "01: Cumshot: Creampie" in names
-    # Female-only exclusions: the two real, populated ones today, plus the not-yet-existing
-    # ones so this starts excluding them automatically once they're created.
-    assert "01: Category: Solo" in names
-    assert "01: Category: Lesbian" in names
-    assert "01: Composition: FF Only" in names
-    assert "01: Composition: Female Only" in names
-    assert "01: Category: Non-Sexual" in names
-    # Collections that DO imply a male performer (and so should still be flagged if missing
-    # a cumshot tag) must not be excluded.
-    assert "01: Category: MF Only" not in names
-    assert "01: Category: MMF" not in names
+    # Exactly three composition/content exclusions. FF Only and FFF+ are covered because both
+    # are copied into Female Only before this review is populated; Solo is listed in its own right.
+    assert {name for name in names if not name.startswith("01: Cumshot: ")} == {
+        "01: Composition: Solo",
+        "01: Composition: Female Only",
+        "01: Category: Non-Sexual",
+    }
 
 
 def test_filters_reference_collection_matches_a_top_level_condition() -> None:

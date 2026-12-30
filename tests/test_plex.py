@@ -24,6 +24,7 @@ from plexadm.plex import (
     rename_title,
     scan_library,
     set_studio,
+    sort_collection_by_title,
     update_smart_collection_filters,
 )
 
@@ -684,6 +685,51 @@ class TestSetStudioAddWriterRenameCreate:
                 details={"item_count": 1, "dry_run": True},
             )
         )
+
+    def test_sort_collection_by_title_updates_and_logs(self) -> None:
+        collection = SimpleNamespace(title="77: Comp Review: All Conflicts", collectionSort=0, sortUpdate=MagicMock())
+
+        with patch("plexadm.plex.log_event") as mock_log:
+            assert sort_collection_by_title(collection) is True
+
+        collection.sortUpdate.assert_called_once_with("alpha")
+        mock_log.assert_called_once_with(
+            AuditEvent(action="sort_collection", title="77: Comp Review: All Conflicts", details={"sort": "alpha"})
+        )
+
+    def test_sort_collection_by_title_is_a_no_op_when_already_sorted(self) -> None:
+        collection = SimpleNamespace(title="77: Comp Review: All Conflicts", collectionSort=1, sortUpdate=MagicMock())
+
+        with patch("plexadm.plex.log_event") as mock_log:
+            assert sort_collection_by_title(collection) is False
+
+        collection.sortUpdate.assert_not_called()
+        mock_log.assert_not_called()
+
+    def test_sort_collection_by_title_dry_run_makes_no_call(self) -> None:
+        collection = SimpleNamespace(title="77: Comp Review: All Conflicts", collectionSort=0, sortUpdate=MagicMock())
+
+        with patch("plexadm.plex.log_event"):
+            assert sort_collection_by_title(collection, dry_run=True) is True
+
+        collection.sortUpdate.assert_not_called()
+
+    def test_create_collection_sorts_new_77_collections_by_title(self) -> None:
+        created = SimpleNamespace(title="77: Comp Review: New", collectionSort=0, sortUpdate=MagicMock())
+        section = SimpleNamespace(createCollection=MagicMock(return_value=created))
+
+        with patch("plexadm.plex.log_event"):
+            create_collection(section, title="77: Comp Review: New", items=[_video()])
+
+        created.sortUpdate.assert_called_once_with("alpha")
+
+    def test_create_smart_collection_sorts_77_collections_by_title(self) -> None:
+        section = SimpleNamespace(createCollection=MagicMock())
+
+        with patch("plexadm.plex.log_event"):
+            create_smart_collection(section, title="77: Comp Review: New", sort="addedAt", filters={"studio": "X"})
+
+        assert section.createCollection.call_args.kwargs["sort"] == "titleSort"
 
     def test_delete_collection_deletes_and_logs(self) -> None:
         collection = _collection("00A: Rin (PPVs)")

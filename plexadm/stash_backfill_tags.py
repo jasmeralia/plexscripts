@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from plexadm.cli import EXCLUDED_COMPOSITION_COLLECTIONS, EXCLUDED_HAIR_COLLECTIONS, dry_run_note
+from plexadm.comp_review import LESBIAN_COLLECTION
 from plexadm.config import load_config, load_logging_config
 from plexadm.console import info, ok, warn
 from plexadm.logging_setup import configure_command_logging
@@ -19,7 +20,6 @@ from plexadm.stash_reconcile import _collection_to_tag
 
 log = logging.getLogger(__name__)
 
-COMPOSITION_COLLECTIONS = frozenset(EXCLUDED_COMPOSITION_COLLECTIONS) | {"01: Category: Lesbian"}
 HAIR_COLLECTIONS = frozenset(EXCLUDED_HAIR_COLLECTIONS)
 HAIR_TAGS = frozenset(tag for collection in HAIR_COLLECTIONS if (tag := _collection_to_tag(collection)) is not None)
 
@@ -37,19 +37,17 @@ GROUP_MULTI_FEMALE_HEADCOUNT = {
 }
 # Confirmed by direct user correction (2026-07-27, refined 2026-07-28): Lesbian is a girl-girl
 # *activity* marker, not a headcount/composition axis - it coexists with most single-female or
-# multi-female-headcount tags (a scene can be Gangbang, or FFM, and still have girl-girl activity
-# between the women present). It is NOT compatible with the two tags that specifically mean
-# "exactly this one pairing, nothing else": MF Only (one man, one woman, full stop) and TF Only
-# (one trans woman, one cis woman, full stop) - both describe a fixed two-person pairing that
-# structurally can't also have separate girl-girl activity the way a 3+-person scene can.
-# (Lesbian will eventually move from the Composition classification to Activity entirely; until
-# then it stays here, just only gated against these two.)
+# multi-female-headcount tags (a scene can be FFM and still have girl-girl activity between the
+# women present), which is why its Plex collection is now "01: Activity: Lesbian". It is NOT
+# compatible with the two tags that specifically mean "exactly this one pairing, nothing else":
+# MF Only (one man, one woman, full stop) and TF Only (one trans woman, one cis woman, tracked
+# apart from Lesbian by choice). Its other contradictions (Solo, MMF, Gangbang, TTF) are only
+# flagged in the "77: Comp Review:" collections - see plexadm.comp_review.
 #
 # MF Only and TF Only are also mutually exclusive with *each other* (confirmed by direct user
 # correction, 2026-07-28): one means a man + a woman, the other a trans woman + a cis woman -
-# fixed, incompatible two-person pairings, same reasoning as why each is incompatible with
-# Lesbian above.
-GROUP_MULTI_FEMALE_ACTIVITY = {"Composition: Lesbian"}
+# fixed, incompatible two-person pairings.
+GROUP_MULTI_FEMALE_ACTIVITY = {"Activity: Lesbian"}
 _EXCLUSIVE_PAIRING_TAGS = frozenset({"Composition: MF Only", "Composition: TF Only"})
 COMPOSITION_TAGS = frozenset(
     GROUP_SINGLE_FEMALE | GROUP_MULTI_FEMALE_HEADCOUNT | GROUP_MULTI_FEMALE_ACTIVITY | {"Composition: TF Only"}
@@ -1817,7 +1815,7 @@ _EXISTING_CATEGORY_RENAMES: dict[str, str] = {
     "01: Category: Interview": "01: Theme: Interview",
     "01: Category: JOI": "01: Theme: JOI",
     "01: Category: Latex": "01: Prop: Latex",
-    "01: Category: Lesbian": "01: Composition: Lesbian",
+    "01: Category: Lesbian": "01: Activity: Lesbian",
     "01: Category: Live Stream": "01: Theme: Live Stream",
     "01: Category: Live Stream Clip": "01: Theme: Live Stream Clip",
     "01: Category: MF Only": "01: Composition: MF Only",
@@ -1883,10 +1881,22 @@ _EXISTING_CATEGORY_RENAMES: dict[str, str] = {
 # GROUP_SINGLE_FEMALE/etc. hold the new "Composition: X" names (classify_scene() only ever needs
 # to recognize live data), so filtering on the old name would find nothing.
 _COMPOSITION_TAG_RENAMES: dict[str, str] = {
-    tag: new_tag
-    for old_collection, new_collection in _EXISTING_CATEGORY_RENAMES.items()
-    if (tag := _collection_to_tag(old_collection)) is not None
-    and (new_tag := _collection_to_tag(new_collection)) in COMPOSITION_TAGS
+    **{
+        tag: new_tag
+        for old_collection, new_collection in _EXISTING_CATEGORY_RENAMES.items()
+        if (tag := _collection_to_tag(old_collection)) is not None
+        and (new_tag := _collection_to_tag(new_collection)) in COMPOSITION_TAGS
+    },
+    # Lesbian moved from the Composition family to Activity after the migration above had run.
+    "Composition: Lesbian": "Activity: Lesbian",
+}
+
+# Every collection name, current or pre-migration, that belongs to the composition axis or to
+# Lesbian (which classify_scene() still weighs against it). rename-categories defers the old names
+# and apply-review accepts removals only from these.
+_CURRENT_COMPOSITION_COLLECTIONS = frozenset(EXCLUDED_COMPOSITION_COLLECTIONS) | {LESBIAN_COLLECTION}
+COMPOSITION_COLLECTIONS = _CURRENT_COMPOSITION_COLLECTIONS | {
+    old for old, new in _EXISTING_CATEGORY_RENAMES.items() if new in _CURRENT_COMPOSITION_COLLECTIONS
 }
 
 # Existing "01: Category:" collections deliberately left out of _EXISTING_CATEGORY_RENAMES -

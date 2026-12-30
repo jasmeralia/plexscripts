@@ -65,7 +65,7 @@ class TestClassifyScene:
         assert (
             classify_scene(
                 {"Composition: Solo"},
-                {"Composition: Solo", "Composition: Lesbian"},
+                {"Composition: Solo", "Activity: Lesbian"},
             )
             is None
         )
@@ -84,8 +84,8 @@ class TestClassifyScene:
     def test_ffm_and_lesbian_are_compatible(self) -> None:
         assert (
             classify_scene(
-                {"Composition: FFM", "Composition: Lesbian"},
-                {"Composition: FFM", "Composition: Lesbian"},
+                {"Composition: FFM", "Activity: Lesbian"},
+                {"Composition: FFM", "Activity: Lesbian"},
             )
             is None
         )
@@ -148,43 +148,43 @@ class TestClassifyScene:
         assert classify_scene({"Composition: MF Only"}, {"Composition: MF Only"}) is None
 
     def test_lesbian_only_does_not_contradict_plex_headcount(self) -> None:
-        decision = classify_scene({"Composition: Lesbian"}, {"Composition: FFM"})
+        decision = classify_scene({"Activity: Lesbian"}, {"Composition: FFM"})
 
         assert decision is not None
-        assert decision.adds == ["Composition: Lesbian"]
+        assert decision.adds == ["Activity: Lesbian"]
         assert decision.remove_candidates == []
 
     def test_lesbian_conflicts_with_mf_only(self) -> None:
         # Confirmed by direct user correction (2026-07-28): MF Only means exactly one man and
         # one woman, full stop - structurally incompatible with girl-girl activity, unlike
         # Gangbang/FFM/etc. which don't exclude a second/third woman being involved.
-        decision = classify_scene({"Composition: MF Only", "Composition: Lesbian"}, set())
+        decision = classify_scene({"Composition: MF Only", "Activity: Lesbian"}, set())
 
         assert decision is not None
-        assert decision.ambiguous_reason == "cross-axis: ['Composition: MF Only'] + ['Composition: Lesbian']"
+        assert decision.ambiguous_reason == "cross-axis: ['Composition: MF Only'] + ['Activity: Lesbian']"
 
     def test_lesbian_conflicts_with_tf_only(self) -> None:
-        decision = classify_scene({"Composition: TF Only", "Composition: Lesbian"}, set())
+        decision = classify_scene({"Composition: TF Only", "Activity: Lesbian"}, set())
 
         assert decision is not None
-        assert decision.ambiguous_reason == "cross-axis: ['Composition: TF Only'] + ['Composition: Lesbian']"
+        assert decision.ambiguous_reason == "cross-axis: ['Composition: TF Only'] + ['Activity: Lesbian']"
 
     def test_mf_only_signal_flags_existing_lesbian_membership(self) -> None:
         decision = classify_scene(
             {"Composition: MF Only"},
-            {"Composition: MF Only", "Composition: Lesbian"},
+            {"Composition: MF Only", "Activity: Lesbian"},
         )
 
         assert decision is not None
         assert decision.adds == []
-        assert decision.remove_candidates == ["Composition: Lesbian"]
+        assert decision.remove_candidates == ["Activity: Lesbian"]
         assert decision.ambiguous_reason is None
 
     def test_lesbian_signal_flags_existing_mf_only_membership(self) -> None:
-        decision = classify_scene({"Composition: Lesbian"}, {"Composition: MF Only"})
+        decision = classify_scene({"Activity: Lesbian"}, {"Composition: MF Only"})
 
         assert decision is not None
-        assert decision.adds == ["Composition: Lesbian"]
+        assert decision.adds == ["Activity: Lesbian"]
         assert decision.remove_candidates == ["Composition: MF Only"]
         assert decision.ambiguous_reason is None
 
@@ -248,6 +248,16 @@ class TestCompositionTagRenames:
         # against.
         assert set(_COMPOSITION_TAG_RENAMES.values()) == COMPOSITION_TAGS
 
+    def test_renames_the_old_lesbian_composition_tag_to_the_activity_tag(self) -> None:
+        assert _COMPOSITION_TAG_RENAMES["Composition: Lesbian"] == "Activity: Lesbian"
+
+    def test_apply_review_scope_covers_the_current_collection_names(self) -> None:
+        for name in ("01: Composition: MF Only", "01: Composition: Solo", "01: Activity: Lesbian"):
+            assert name in COMPOSITION_COLLECTIONS
+        # Old names stay, so rename-categories still defers them and old review files still apply.
+        for name in ("01: Category: MF Only", "01: Category: Lesbian"):
+            assert name in COMPOSITION_COLLECTIONS
+
     def test_excludes_composition_collections_outside_classify_scene_scope(self) -> None:
         # FFT and Orgy are deferred alongside the real composition tags in
         # EXCLUDED_COMPOSITION_COLLECTIONS, but classify_scene() never reads them, so they don't
@@ -257,7 +267,7 @@ class TestCompositionTagRenames:
 
     def test_maps_to_the_composition_prefix(self) -> None:
         assert _COMPOSITION_TAG_RENAMES["Category: Solo"] == "Composition: Solo"
-        assert _COMPOSITION_TAG_RENAMES["Category: Lesbian"] == "Composition: Lesbian"
+        assert _COMPOSITION_TAG_RENAMES["Category: Lesbian"] == "Activity: Lesbian"
 
 
 class TestHairBackfill:
@@ -1724,7 +1734,7 @@ class TestRenameTags:
 
         # "Category: Blowjob" isn't in COMPOSITION_TAGS, so it must be left untouched.
         stash.rename_tag.assert_any_call("1", "Composition: Solo")
-        stash.rename_tag.assert_any_call("2", "Composition: Lesbian")
+        stash.rename_tag.assert_any_call("2", "Activity: Lesbian")
         assert stash.rename_tag.call_count == 2
 
     def test_skips_a_tag_not_present_in_stash(self) -> None:

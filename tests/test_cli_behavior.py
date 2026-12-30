@@ -677,6 +677,29 @@ class TestListHandlers:
 
         assert f"Title: {video.title}" in capsys.readouterr().out
 
+    def test_no_composition_excludes_the_current_composition_collections(self) -> None:
+        ctx = MagicMock()
+        ctx.search.return_value = []
+        with patch.object(cli, "build_context", return_value=ctx):
+            assert cli.list_special(_args(kind="no-composition", base_dir="/media")) == 0
+
+        excluded = {part["collection!"] for part in ctx.search.call_args.kwargs["filters"]["and"]}
+        assert {"01: Composition: Solo", "01: Composition: Female Only", "01: Composition: TTF"} <= excluded
+        assert "01: Category: Non-Sexual" in excluded
+        assert "01: Activity: Lesbian" not in excluded
+
+    def test_multi_f_without_category_skips_videos_with_a_composition(self, capsys: pytest.CaptureFixture[str]) -> None:
+        tagged = _video("Writer A, Writer B - Tagged", collections=["01: Composition: FF Only"])
+        untagged = _video("Writer A, Writer B - Untagged", collections=["01: Activity: Lesbian"])
+        ctx = MagicMock()
+        ctx.all_videos.return_value = [tagged, untagged]
+        with patch.object(cli, "build_context", return_value=ctx):
+            assert cli.list_special(_args(kind="multi-f-without-category", base_dir="/media")) == 0
+
+        output = capsys.readouterr().out
+        assert untagged.title in output
+        assert tagged.title not in output
+
     def test_list_special_rejects_an_unknown_kind(self) -> None:
         with patch.object(cli, "build_context"), pytest.raises(ValueError, match="Unsupported special list kind"):
             cli.list_special(_args(kind="unknown", base_dir="/media"))
