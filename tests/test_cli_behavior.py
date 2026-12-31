@@ -20,6 +20,7 @@ def _args(**overrides: object) -> argparse.Namespace:
 def _video(title: str, **overrides: object) -> SimpleNamespace:
     values: dict[str, object] = {
         "title": title,
+        "ratingKey": title,
         "writers": [],
         "studio": None,
         "collections": [],
@@ -518,6 +519,144 @@ class TestCollectionHandlers:
 
         add_items.assert_called_once_with(target, [missing], dry_run=False)
         remove_items.assert_called_once_with(target, [excluded], dry_run=False)
+
+    @pytest.mark.parametrize(
+        ("prefix", "expected_names"),
+        [
+            (
+                "01: Composition:",
+                {"01: Composition: Solo", "01: Composition: Twosome", "01: Category: Non-Sexual"},
+            ),
+            (
+                "01: Hair:",
+                {"01: Hair: Black", "01: Hair: Teal", "01: Category: Non-Sexual"},
+            ),
+        ],
+    )
+    def test_sync_missing_taxonomy_reviews_reconciles_dynamic_prefix_memberships(
+        self,
+        prefix: str,
+        expected_names: set[str],
+    ) -> None:
+        target = SimpleNamespace(title="Review", smart=False, items=MagicMock(return_value=[_video("Stale")]))
+        matching = _video("Matching")
+        category_collections = [SimpleNamespace(title=name) for name in expected_names]
+        unrelated = SimpleNamespace(title="01: Activity: Lesbian")
+        ctx = MagicMock()
+        ctx.section.collections.return_value = [*category_collections, unrelated, target]
+        ctx.search.return_value = [matching]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=1) as add_items,
+            patch.object(cli, "remove_items", return_value=1) as remove_items,
+            patch.object(cli, "sort_collection_by_title"),
+        ):
+            assert (
+                cli._sync_missing_category_collection(
+                    ctx,
+                    title="Review",
+                    category_prefix=prefix,
+                    additional_exclusions={cli.NON_SEXUAL_COLLECTION},
+                    dry_run=False,
+                )
+                == 0
+            )
+
+        filters = ctx.search.call_args.kwargs["filters"]["and"]
+        assert {item["collection!"] for item in filters} == expected_names
+        ctx.search.assert_called_once_with(
+            filters={"and": [{"collection!": name} for name in sorted(expected_names)]}, reload=True
+        )
+        add_items.assert_called_once_with(target, [matching], dry_run=False)
+        remove_items.assert_called_once_with(target, [target.items.return_value[0]], dry_run=False)
+
+    def test_sync_no_composition_recreates_smart_target_as_manual(self) -> None:
+        old_smart = SimpleNamespace(
+            title=cli.NO_COMPOSITION_REVIEW_COLLECTION,
+            smart=True,
+            items=MagicMock(return_value=[_video("Old match")]),
+        )
+        matching = _video("New match")
+        composition = SimpleNamespace(title="01: Composition: Solo")
+        nonsexual = SimpleNamespace(title="01: Category: Non-Sexual")
+        ctx = MagicMock()
+        ctx.section.collections.return_value = [composition, nonsexual, old_smart]
+        ctx.search.return_value = [matching]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "has_collection", return_value=False),
+            patch.object(cli, "delete_collection") as delete_collection,
+            patch.object(cli, "create_collection", return_value=1) as create_collection,
+        ):
+            assert cli.sync_no_composition(_args(collection=cli.NO_COMPOSITION_REVIEW_COLLECTION)) == 0
+
+        delete_collection.assert_called_once_with(old_smart, dry_run=False)
+        create_collection.assert_called_once_with(
+            ctx.section,
+            title=cli.NO_COMPOSITION_REVIEW_COLLECTION,
+            items=[matching],
+            dry_run=False,
+        )
+
+    def test_sync_no_composition_refuses_to_replace_smart_collection_with_locked_members(self) -> None:
+        locked = _video("Locked", collections=[cli.LOCKED_COLLECTION])
+        old_smart = SimpleNamespace(
+            title=cli.NO_COMPOSITION_REVIEW_COLLECTION,
+            smart=True,
+            items=MagicMock(return_value=[locked]),
+        )
+        ctx = MagicMock()
+        ctx.section.collections.return_value = [SimpleNamespace(title="01: Category: Non-Sexual"), old_smart]
+        ctx.search.return_value = []
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "delete_collection") as delete_collection,
+            patch.object(cli, "create_collection") as create_collection,
+        ):
+            assert cli.sync_no_composition(_args(collection=cli.NO_COMPOSITION_REVIEW_COLLECTION)) == 1
+
+        delete_collection.assert_not_called()
+        create_collection.assert_not_called()
+
+    def test_sync_no_hair_color_points_indie_smart_collection_at_manual_base(self) -> None:
+        base = SimpleNamespace(
+            title=cli.NO_HAIR_COLOR_REVIEW_COLLECTION,
+            smart=False,
+            items=MagicMock(return_value=[]),
+        )
+        indie = SimpleNamespace(
+            title=cli.NO_HAIR_COLOR_INDIE_COLLECTION,
+            smart=True,
+            filters=MagicMock(return_value={"filters": {"and": [{"collection!": "old"}]}, "sort": "titleSort"}),
+            items=MagicMock(return_value=[]),
+        )
+        ctx = MagicMock()
+        ctx.section.collections.return_value = [
+            base,
+            indie,
+            SimpleNamespace(title="01: Hair: Black"),
+            SimpleNamespace(title="01: Category: Non-Sexual"),
+        ]
+        ctx.search.return_value = []
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "collection_filter_key", return_value="manual-base-filter-id"),
+            patch.object(cli, "sort_collection_by_title"),
+            patch.object(cli, "update_smart_collection_filters") as update_filters,
+        ):
+            assert cli.sync_no_hair_color(_args(collection=cli.NO_HAIR_COLOR_REVIEW_COLLECTION)) == 0
+
+        update_filters.assert_called_once_with(
+            indie,
+            section=ctx.section,
+            sort="titleSort",
+            filters={"and": [{"collection": "manual-base-filter-id"}, {"studio": "Independent"}]},
+            dry_run=False,
+        )
 
 
 class TestStudioAndWriterHandlers:

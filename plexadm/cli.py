@@ -53,6 +53,7 @@ from plexadm.plex import (
     collection_titles,
     create_collection,
     create_smart_collection,
+    delete_collection,
     has_collection,
     lock_title_and_sort_title,
     mark_watched,
@@ -75,6 +76,11 @@ INDEPENDENT_STUDIO = "Independent Content"
 MISC_REVIEW_PREFIX = "77: Misc Review: "
 LESBIAN_SINGLE_WRITER_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}Lesbian Single-Writer"
 CUMSHOT_ABSENT_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}Cumshot Absent"
+NO_COMPOSITION_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}No Composition"
+NO_HAIR_COLOR_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}No Hair Color"
+NO_HAIR_COLOR_INDIE_COLLECTION = f"{NO_HAIR_COLOR_REVIEW_COLLECTION} (Indie)"
+NON_SEXUAL_COLLECTION = "01: Category: Non-Sexual"
+HAIR_COLOR_PREFIX = "01: Hair:"
 PPV_COLLECTION = "01: Category: PPV"
 PPV_FILENAME_PATTERN = "*- PPV *"
 SOLO_COLLECTION = composition_collection("Solo")
@@ -674,6 +680,108 @@ def _sync_review_collection(
     added = add_items(collection, to_add, dry_run=dry_run)
     removed = remove_items(collection, to_remove, dry_run=dry_run)
     print(info(f"{added} collections added, {removed} removed from '{title}'.{note}"))
+
+
+def _sync_missing_category_collection(
+    ctx: PlexContext,
+    *,
+    title: str,
+    category_prefix: str,
+    additional_exclusions: set[str],
+    dry_run: bool,
+) -> int:
+    """Keep a regular review collection equal to videos with no category under a prefix."""
+    collections = _collections_by_title(ctx.section)
+    category_names = {name for name in collections if name.startswith(category_prefix)}
+    excluded_names = (category_names | additional_exclusions) & collections.keys()
+    filters = and_filter(*(not_in_collection(name) for name in sorted(excluded_names)))
+    matches = {video.ratingKey: video for video in ctx.search(filters=filters, reload=True)}
+
+    collection = collections.get(title)
+    if collection is not None and collection.smart:
+        locked_members = [video for video in collection.items() if LOCKED_COLLECTION in collection_titles(video)]
+        if locked_members:
+            print(fail(f"Cannot replace smart collection '{title}': it contains {len(locked_members)} locked videos."))
+            return 1
+        print(warn(f"Replacing smart collection '{title}' with a regular collection."))
+        delete_collection(collection, dry_run=dry_run)
+        collections.pop(title)
+
+    _sync_review_collection(ctx, collections, title, matches, dry_run=dry_run)
+    return 0
+
+
+def _sync_no_hair_color_indie_collection(ctx: PlexContext, collections: dict[str, Any], *, dry_run: bool) -> int:
+    """Make the Indie hair-color review collection refine the regular base collection."""
+    base_key = collection_filter_key(ctx.section, NO_HAIR_COLOR_REVIEW_COLLECTION)
+    filters = and_filter({"collection": base_key}, {"studio": "Independent"})
+    collection = collections.get(NO_HAIR_COLOR_INDIE_COLLECTION)
+    if collection is None:
+        create_smart_collection(
+            ctx.section,
+            title=NO_HAIR_COLOR_INDIE_COLLECTION,
+            sort="titleSort",
+            filters=filters,
+            dry_run=dry_run,
+        )
+        print(
+            info(
+                f"Created smart collection '{NO_HAIR_COLOR_INDIE_COLLECTION}'.{dry_run_note(argparse.Namespace(dry_run=dry_run))}"
+            )
+        )
+        return 0
+    if not collection.smart:
+        print(fail(f"Cannot retarget '{NO_HAIR_COLOR_INDIE_COLLECTION}': it is not a smart collection."))
+        return 1
+
+    current_filters = collection.filters().get("filters", {})
+    if current_filters != filters:
+        locked_members = [video for video in collection.items() if LOCKED_COLLECTION in collection_titles(video)]
+        if locked_members:
+            print(
+                fail(
+                    f"Cannot retarget '{NO_HAIR_COLOR_INDIE_COLLECTION}': "
+                    f"it contains {len(locked_members)} locked videos."
+                )
+            )
+            return 1
+        update_smart_collection_filters(
+            collection,
+            section=ctx.section,
+            sort=collection.filters().get("sort", "titleSort"),
+            filters=filters,
+            dry_run=dry_run,
+        )
+        print(info(f"Retargeted '{NO_HAIR_COLOR_INDIE_COLLECTION}' to '{NO_HAIR_COLOR_REVIEW_COLLECTION}'."))
+    return 0
+
+
+def sync_no_composition(args: argparse.Namespace) -> int:
+    ctx = build_context(args)
+    return _sync_missing_category_collection(
+        ctx,
+        title=args.collection,
+        category_prefix=COMPOSITION_PREFIX,
+        additional_exclusions={NON_SEXUAL_COLLECTION},
+        dry_run=args.dry_run,
+    )
+
+
+def sync_no_hair_color(args: argparse.Namespace) -> int:
+    ctx = build_context(args)
+    result = _sync_missing_category_collection(
+        ctx,
+        title=args.collection,
+        category_prefix=HAIR_COLOR_PREFIX,
+        additional_exclusions={NON_SEXUAL_COLLECTION},
+        dry_run=args.dry_run,
+    )
+    if result:
+        return result
+    if args.collection != NO_HAIR_COLOR_REVIEW_COLLECTION:
+        return 0
+    collections = _collections_by_title(ctx.section)
+    return _sync_no_hair_color_indie_collection(ctx, collections, dry_run=args.dry_run)
 
 
 def sync_comp_conflicts(args: argparse.Namespace) -> int:
@@ -2360,6 +2468,47 @@ def _build_collection_commands(sub: Any) -> None:
         help=f"Target collection name (default: '{NO_STUDIO_COLLECTION}').",
     )
     set_func(sync_no_studio_parser, sync_no_studio)
+
+    sync_no_composition_parser = _make_sub(
+        collection_sub,
+        "sync-no-composition",
+        help=f"Keep COLLECTION in sync with videos that have no composition (default: '{NO_COMPOSITION_REVIEW_COLLECTION}').",
+        description=(
+            "Add videos that belong to no collection whose name starts with '01: Composition:' and are not in "
+            f"'{NON_SEXUAL_COLLECTION}'. Remove videos that no longer match. The target is a regular collection "
+            f"so smart collections can refine it. Defaults to '{NO_COMPOSITION_REVIEW_COLLECTION}'."
+        ),
+        epilog="Example:\n  plexadm collection sync-no-composition",
+    )
+    sync_no_composition_parser.add_argument(
+        "collection",
+        nargs="?",
+        default=NO_COMPOSITION_REVIEW_COLLECTION,
+        metavar="COLLECTION",
+        help=f"Target collection name (default: '{NO_COMPOSITION_REVIEW_COLLECTION}').",
+    )
+    set_func(sync_no_composition_parser, sync_no_composition)
+
+    sync_no_hair_color_parser = _make_sub(
+        collection_sub,
+        "sync-no-hair-color",
+        help=f"Keep COLLECTION in sync with videos that have no hair-color collection (default: '{NO_HAIR_COLOR_REVIEW_COLLECTION}').",
+        description=(
+            "Add videos that belong to no collection whose name starts with '01: Hair:' and are not in "
+            f"'{NON_SEXUAL_COLLECTION}'. Remove videos that no longer match. Keep the Indie refinement smart "
+            f"collection based on the regular '{NO_HAIR_COLOR_REVIEW_COLLECTION}' collection. Defaults to "
+            f"'{NO_HAIR_COLOR_REVIEW_COLLECTION}'."
+        ),
+        epilog="Example:\n  plexadm collection sync-no-hair-color",
+    )
+    sync_no_hair_color_parser.add_argument(
+        "collection",
+        nargs="?",
+        default=NO_HAIR_COLOR_REVIEW_COLLECTION,
+        metavar="COLLECTION",
+        help=f"Target collection name (default: '{NO_HAIR_COLOR_REVIEW_COLLECTION}').",
+    )
+    set_func(sync_no_hair_color_parser, sync_no_hair_color)
 
     add_ppv_parser = _make_sub(
         collection_sub,
