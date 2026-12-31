@@ -175,6 +175,24 @@ class TestFormatCollectionNames:
         assert args.collection in LOCK_BYPASS_COLLECTIONS
 
     @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("sync-no-composition", "77: Misc Review: No Composition"),
+            ("sync-no-hair-color", "77: Misc Review: No Hair Color"),
+        ],
+    )
+    def test_missing_taxonomy_sync_commands_have_expected_defaults(self, command: str, expected: str) -> None:
+        args = cli.build_parser().parse_args(["collection", command])
+
+        assert args.collection == expected
+
+    def test_mass_process_runs_both_missing_taxonomy_sync_commands(self) -> None:
+        text = (Path(__file__).resolve().parents[1] / "scripts" / "mass_process.sh").read_text()
+
+        assert "collection sync-no-composition\n" in text
+        assert "collection sync-no-hair-color\n" in text
+
+    @pytest.mark.parametrize(
         ("script", "pattern", "expected"),
         [
             ("mass_process.sh", r'collection sync-no-studio "([^"]+)"', "75: NO STUDIO"),

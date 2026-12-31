@@ -700,6 +700,29 @@ The default collection is `77: Misc Review: Cumshot Absent`:
 plexadm collection sync-cumshot-absent
 ```
 
+### Sync Missing Composition And Hair-Color Reviews
+
+Maintain `77: Misc Review: No Composition` with videos that belong to none of the current
+`01: Composition:` collections, excluding `01: Category: Non-Sexual`. Maintain
+`77: Misc Review: No Hair Color` with videos that belong to none of the current `01: Hair:`
+collections, also excluding `01: Category: Non-Sexual`:
+
+```bash
+plexadm collection sync-no-composition
+plexadm collection sync-no-hair-color
+```
+
+These are regular collections so other smart collections can refine their membership. The
+hair-color command also keeps `77: Misc Review: No Hair Color (Indie)` as a smart collection
+filtered by membership in the regular No Hair Color collection and the `Independent` studio.
+Both commands discover category collections by prefix each time they run, so newly added
+composition and hair-color collections are included automatically. `mass_process.sh` runs both
+commands after its optional Stash backfill and collection-copy step.
+
+If a target already exists as a smart collection, the command replaces it with a regular
+collection. It stops without replacing a target that currently contains any `99: LOCKED` videos,
+because deleting the smart collection would change those videos' memberships.
+
 ## Composition and Activity Taxonomy
 
 `01: Composition:` collections say who is in a scene. `01: Activity: Lesbian` says there is
@@ -894,8 +917,8 @@ plexadm smart-collections rename "^Old Prefix: " "New Prefix: "
 Clone an existing smart collection under a new name, AND-combining its filters with an extra one:
 
 ```bash
-plexadm smart-collections clone "77: Misc Review: No Hair Color" "77: Misc Review: No Hair Color (Indie)" \
-  --add-filter '{"studio": "Independent"}'
+plexadm smart-collections clone "77: Misc Review: No Hair Color (Indie)" \
+  "77: Misc Review: No Hair Color (Indie, Rated)" --add-filter '{"userRating>>": 0}'
 ```
 
 SOURCE must already be a smart collection; TARGET must not already exist.
