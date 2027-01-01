@@ -96,6 +96,8 @@ PPV_COLLECTION = "01: Category: PPV"
 PPV_FILENAME_PATTERN = "*- PPV *"
 SOLO_COLLECTION = composition_collection("Solo")
 DEFAULT_CATALOG_NAME = "library_export.json"
+CHECKOUT_REFERENCE_DIR = Path(__file__).resolve().parents[1] / "reference"
+INSTALLED_REFERENCE_DIR = Path("/usr/local/share/plexadm/reference")
 OTHER_HAIR_FILES = (
     "writers_black_hair.txt",
     "writers_blonde.txt",
@@ -1358,14 +1360,44 @@ def inventory_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def _existing_checkout_reference_dir() -> Path | None:
+    return next((path for path in (Path("reference"), CHECKOUT_REFERENCE_DIR) if path.is_dir()), None)
+
+
 def _reference_dir() -> Path:
-    return Path(os.environ.get("PLEXADM_REFERENCE_DIR") or "reference")
+    """Where to read the writer reference files from."""
+    if configured := os.environ.get("PLEXADM_REFERENCE_DIR"):
+        return Path(configured)
+    if found := _existing_checkout_reference_dir():
+        return found
+    return INSTALLED_REFERENCE_DIR if INSTALLED_REFERENCE_DIR.is_dir() else Path("reference")
+
+
+def _output_dir() -> Path:
+    """Where exports and reports go. Never the installed directory, which isn't writable."""
+    if configured := os.environ.get("PLEXADM_REFERENCE_DIR"):
+        return Path(configured)
+    return _existing_checkout_reference_dir() or Path("reference")
+
+
+def _write_new_file(path: Path, content: str) -> Path:
+    """Write to `path`, or to a numbered sibling if it exists, and return the path used."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    candidate, number = path, 1
+    while True:
+        try:
+            with candidate.open("x", encoding="utf-8") as handle:
+                handle.write(content)
+            return candidate
+        except FileExistsError:
+            number += 1
+            candidate = path.with_name(f"{path.stem}-{number}{path.suffix}")
 
 
 def catalog_export(args: argparse.Namespace) -> int:
     from plexadm.catalog import build_catalog, write_catalog
 
-    output = Path(args.output) if args.output else _reference_dir() / DEFAULT_CATALOG_NAME
+    output = Path(args.output) if args.output else _output_dir() / DEFAULT_CATALOG_NAME
     catalog = build_catalog(build_context(args))
     write_catalog(catalog, output)
     print(
@@ -1388,7 +1420,8 @@ def catalog_suggest(args: argparse.Namespace) -> int:
     from plexadm.suggestions import parse_title_rules
 
     reference_dir = Path(args.reference_dir) if args.reference_dir else _reference_dir()
-    catalog = load_catalog(Path(args.input) if args.input else reference_dir / DEFAULT_CATALOG_NAME)
+    data_dir = Path(args.reference_dir) if args.reference_dir else _output_dir()
+    catalog = load_catalog(Path(args.input) if args.input else data_dir / DEFAULT_CATALOG_NAME)
     rules_path = Path(args.title_rules) if args.title_rules else _default_title_rules()
     other_hair = {
         name: read_writer_file(reference_dir / name) for name in OTHER_HAIR_FILES if (reference_dir / name).exists()
@@ -1401,11 +1434,14 @@ def catalog_suggest(args: argparse.Namespace) -> int:
         title_rules=parse_title_rules(rules_path.read_text(encoding="utf-8")),
         min_members=args.min_members,
     )
-    # A new file each run, so a report being reviewed or annotated is never overwritten.
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    output = Path(args.output) if args.output else reference_dir / f"taxonomy_suggestions_{stamp}.md"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(report, encoding="utf-8")
+    if args.output:
+        output = Path(args.output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(report, encoding="utf-8")
+    else:
+        # A new file each run, so a report being reviewed or annotated is never overwritten.
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        output = _write_new_file(data_dir / f"taxonomy_suggestions_{stamp}.md", report)
     for name, count in counts.items():
         print(info(f"{name}: {count}"))
     print(ok(f"Suggestion report written to {output}"))
@@ -3769,7 +3805,10 @@ def _build_catalog_commands(sub: Any) -> None:
     suggest_parser.add_argument(
         "--reference-dir",
         metavar="PATH",
-        help="Directory holding the writer reference files (default: PLEXADM_REFERENCE_DIR, else reference/).",
+        help=(
+            "Directory for the writer files, export and report (default: PLEXADM_REFERENCE_DIR, else reference/; "
+            f"writer files fall back to {INSTALLED_REFERENCE_DIR})."
+        ),
     )
     suggest_parser.add_argument(
         "--title-rules",

@@ -194,7 +194,9 @@ report on each run:
 | Title checks | Further title terms for `77: Misc Review: No Composition Title Checks` |
 
 `99: LOCKED` videos are left out of every analysis. "Solo content" means one credited writer. The
-reference directory is `--reference-dir`, else `PLEXADM_REFERENCE_DIR`, else `reference/`. Both
+reference directory is `--reference-dir`, else `PLEXADM_REFERENCE_DIR`, else `reference/` (in the
+current directory or the checkout). Outside a checkout, writer files are read from the installed
+`/usr/local/share/plexadm/reference`, while the export and reports go to `./reference`. Both
 output files contain real writer names, so keep them out of git (`reference/` is ignored).
 
 #### How Plex matches titles

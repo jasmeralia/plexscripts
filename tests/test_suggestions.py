@@ -378,3 +378,34 @@ class TestSuggestCommand:
 
         assert code == 1
         assert "writers_trans_mtf.txt" in capsys.readouterr().out
+
+
+class TestReferenceDirectories:
+    def test_reads_installed_reference_files_outside_a_checkout(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        installed = tmp_path / "share"
+        installed.mkdir()
+        monkeypatch.delenv("PLEXADM_REFERENCE_DIR", raising=False)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(cli, "CHECKOUT_REFERENCE_DIR", tmp_path / "no-checkout")
+        monkeypatch.setattr(cli, "INSTALLED_REFERENCE_DIR", installed)
+
+        assert cli._reference_dir() == installed
+        assert cli._output_dir() == Path("reference")
+
+    def test_environment_variable_wins(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("PLEXADM_REFERENCE_DIR", str(tmp_path))
+
+        assert cli._reference_dir() == tmp_path
+        assert cli._output_dir() == tmp_path
+
+
+class TestNewReportFile:
+    def test_never_overwrites_a_report_from_the_same_second(self, tmp_path: Path) -> None:
+        first = cli._write_new_file(tmp_path / "report.md", "one")
+        second = cli._write_new_file(tmp_path / "report.md", "two")
+
+        assert (first.name, second.name) == ("report.md", "report-2.md")
+        assert first.read_text(encoding="utf-8") == "one"
+        assert second.read_text(encoding="utf-8") == "two"
