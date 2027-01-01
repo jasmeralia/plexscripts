@@ -305,8 +305,8 @@ def find_redhead_exclusive(
     videos: list[Video], reference: Iterable[str], candidates: Iterable[str]
 ) -> RedheadExclusive:
     """Videos with two or more writers who are all redheads. A TBD writer is never one."""
-    listed = _keys(reference)
-    accepted = listed | _keys(candidates)
+    listed = _keys(reference) - PLACEHOLDER_WRITERS
+    accepted = listed | (_keys(candidates) - PLACEHOLDER_WRITERS)
     multiple = [video for video in _unlocked(videos) if len(video.writers) > 1]
     return RedheadExclusive(
         confirmed=[video for video in multiple if _keys(video.writers) <= listed],

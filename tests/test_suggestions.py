@@ -167,6 +167,13 @@ class TestRedheadExclusive:
         assert [v.rating_key for v in result.confirmed] == [1]
         assert [v.rating_key for v in result.if_candidates_accepted] == [6]
 
+    def test_a_placeholder_in_the_reference_file_is_still_not_a_redhead(self) -> None:
+        videos = _videos(("a", ["Red One", "TBD"], [RED]), ("b", ["Red One", "Unknown"], [RED]))
+
+        result = suggestions.find_redhead_exclusive(videos, ["Red One", "TBD"], ["Unknown"])
+
+        assert result.confirmed == [] and result.if_candidates_accepted == []
+
 
 class TestWithoutComposition:
     def test_splits_by_writer_count_and_skips_non_sexual_and_locked(self) -> None:
