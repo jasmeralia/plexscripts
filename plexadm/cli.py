@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,7 @@ from plexadm.comp_review import (
     COMPOSITIONS,
     FFF_ORGY_REVIEW_COLLECTION,
     LESBIAN_COLLECTION,
+    SINGLE_WRITER_COLLECTION,
     composition_collection,
     conflict_pairs,
     conflicting_collections,
@@ -81,7 +82,13 @@ from plexadm.plex import (
 from plexadm.progress import progress_prefix
 from plexadm.stash_reconcile import reconcile as stash_reconcile
 from plexadm.stash_sync_tags import sync_tags as stash_sync_tags
-from plexadm.writers import missing_title_writers, read_writer_file, replace_writer_in_title, writers_from_title
+from plexadm.writers import (
+    all_listed_co_writers,
+    missing_title_writers,
+    read_writer_file,
+    replace_writer_in_title,
+    writers_from_title,
+)
 
 INDEPENDENT_STUDIO = "Independent Content"
 MISC_REVIEW_PREFIX = "77: Misc Review: "
@@ -316,6 +323,41 @@ def add_writers_file(args: argparse.Namespace) -> int:
     for index, video in enumerate(results, 1):
         print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{collection.title}'"))
     added = add_items(collection, results, dry_run=args.dry_run)
+    print(info(f"{len(results)} matches found, {added} collections added.{dry_run_note(args)}"))
+    return 0
+
+
+def add_exclusive_writers(args: argparse.Namespace) -> int:
+    """Add videos whose several writers are all in the file. Never removes, so hand-picked ones stay."""
+    ctx = build_context(args)
+    writers = read_writer_file(args.file)
+    if not writers:
+        print(warn(f"No writers in {args.file}; nothing to add."))
+        return 0
+    collections = _collections_by_title(ctx.section)
+    collection = collections.get(args.collection)
+    if collection is not None and collection.smart:
+        print(fail(f"Cannot add to '{args.collection}': it is a smart collection."))
+        return 1
+    clauses = [writer_any(writers), not_in_collection(LOCKED_COLLECTION)]
+    if collection is not None:
+        clauses.append(not_in_collection(args.collection))
+    filters = and_filter(*clauses)
+    print(info(f"Search filters: {filters}"))
+    # Section listings cut writer lists short, so every result has to be reloaded before it is judged.
+    results = [
+        video
+        for video in ctx.search(filters=filters, reload=True)
+        if all_listed_co_writers((str(writer) for writer in video.writers), writers)
+    ]
+    for index, video in enumerate(results, 1):
+        print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{args.collection}'"))
+    if collection is not None:
+        added = add_items(collection, results, dry_run=args.dry_run)
+    elif results:
+        added = create_collection(ctx.section, title=args.collection, items=results, dry_run=args.dry_run)
+    else:
+        added = 0
     print(info(f"{len(results)} matches found, {added} collections added.{dry_run_note(args)}"))
     return 0
 
@@ -713,16 +755,26 @@ def _sync_missing_category_collection(
     category_prefix: str,
     additional_exclusions: set[str],
     dry_run: bool,
+    keep: Callable[[Any], bool] | None = None,
+    replace_smart: bool = True,
 ) -> int:
-    """Keep a regular review collection equal to videos with no category under a prefix."""
+    """Keep a regular review collection equal to videos with no category under a prefix.
+
+    `keep` narrows the videos further, for conditions a Plex filter cannot express.
+    """
     collections = _collections_by_title(ctx.section)
     category_names = {name for name in collections if name.startswith(category_prefix)}
     excluded_names = (category_names | additional_exclusions) & collections.keys()
     filters = and_filter(*(not_in_collection(name) for name in sorted(excluded_names)))
-    matches = {video.ratingKey: video for video in ctx.search(filters=filters, reload=True)}
+    matches = {
+        video.ratingKey: video for video in ctx.search(filters=filters, reload=True) if keep is None or keep(video)
+    }
 
     collection = collections.get(title)
     if collection is not None and collection.smart:
+        if not replace_smart:
+            print(fail(f"'{title}' is a smart collection. Rename it first, so this can be a regular one."))
+            return 1
         locked_members = [video for video in collection.items() if LOCKED_COLLECTION in collection_titles(video)]
         if locked_members:
             print(fail(f"Cannot replace smart collection '{title}': it contains {len(locked_members)} locked videos."))
@@ -788,6 +840,19 @@ def sync_no_composition(args: argparse.Namespace) -> int:
         category_prefix=COMPOSITION_PREFIX,
         additional_exclusions={NON_SEXUAL_COLLECTION},
         dry_run=args.dry_run,
+    )
+
+
+def sync_single_writer_no_composition(args: argparse.Namespace) -> int:
+    ctx = build_context(args)
+    return _sync_missing_category_collection(
+        ctx,
+        title=args.collection,
+        category_prefix=COMPOSITION_PREFIX,
+        additional_exclusions={NON_SEXUAL_COLLECTION},
+        dry_run=args.dry_run,
+        keep=lambda video: len(getattr(video, "writers", None) or []) == 1,
+        replace_smart=False,
     )
 
 
@@ -2433,6 +2498,24 @@ def _build_collection_commands(sub: Any) -> None:
     add_solo_parser.add_argument("file", metavar="FILE", help="Path to a writer-list file (one name per line).")
     set_func(add_solo_parser, add_solo)
 
+    add_exclusive = _make_sub(
+        collection_sub,
+        "add-exclusive-writers",
+        help="Add videos whose two or more writers are all listed in FILE to COLLECTION. Never removes.",
+        description=(
+            "Read writer names from FILE (one per line) and add every video that credits two or more writers,\n"
+            "all of them listed, to COLLECTION, creating it if needed. Nothing is ever removed, so videos added\n"
+            "by hand stay. Videos in the LOCKED collection are skipped, and COLLECTION must not be smart."
+        ),
+        epilog=(
+            "Example:\n  plexadm collection add-exclusive-writers '01: Theme: Redhead Exclusive' "
+            "/usr/local/share/plexadm/reference/writers_redhead.txt"
+        ),
+    )
+    add_exclusive.add_argument("collection", metavar="COLLECTION", help="Target collection name.")
+    add_exclusive.add_argument("file", metavar="FILE", help="Path to a writer-list file (one name per line).")
+    set_func(add_exclusive, add_exclusive_writers)
+
     copy = _make_sub(
         collection_sub,
         "copy",
@@ -2609,6 +2692,28 @@ def _build_collection_commands(sub: Any) -> None:
         help=f"Target collection name (default: '{NO_COMPOSITION_REVIEW_COLLECTION}').",
     )
     set_func(sync_no_composition_parser, sync_no_composition)
+
+    sync_single_writer_parser = _make_sub(
+        collection_sub,
+        "sync-single-writer-no-composition",
+        help=f"Keep COLLECTION in sync with one-writer videos that have no composition "
+        f"(default: '{SINGLE_WRITER_COLLECTION}').",
+        description=(
+            "Add videos that credit exactly one writer, belong to no collection whose name starts with "
+            f"'01: Composition:' and are not in '{NON_SEXUAL_COLLECTION}'. Remove videos that no longer match. "
+            "COLLECTION is a regular collection, because a smart filter cannot count writers, and a smart "
+            "collection of that name is left alone. Videos in the LOCKED collection are never changed."
+        ),
+        epilog="Example:\n  plexadm collection sync-single-writer-no-composition",
+    )
+    sync_single_writer_parser.add_argument(
+        "collection",
+        nargs="?",
+        default=SINGLE_WRITER_COLLECTION,
+        metavar="COLLECTION",
+        help=f"Target collection name (default: '{SINGLE_WRITER_COLLECTION}').",
+    )
+    set_func(sync_single_writer_parser, sync_single_writer_no_composition)
 
     sync_no_hair_color_parser = _make_sub(
         collection_sub,

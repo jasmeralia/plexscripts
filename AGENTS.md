@@ -86,6 +86,14 @@ Plex's `title` filter (so `collection add-search` and smart filters) matches wor
 not substrings; see `plex_title_match` in `plexadm/suggestions.py` and the README. Padding a
 pattern with spaces does not make it match whole words.
 
+"Solo" content means membership of `01: Composition: Solo`, not a single credited writer. Writer
+count is only what the "single writer" and "multiple writers" rules are about.
+
+`01: Theme: Redhead Exclusive` is add-only (`collection add-exclusive-writers`), so hand-added
+videos survive. `70: Single Writer without Composition` is a regular collection kept by
+`collection sync-single-writer-no-composition`; `... (TBD)` is a separate smart collection. Section
+listings cut writer lists to two names, so reload a video before testing all of its writers.
+
 ## Running Scripts
 
 Always run `scripts/mass_process.sh` in the background (e.g. `bash scripts/mass_process.sh &> /tmp/mass_process.log &`). It takes several minutes and should not block the terminal. `--sleep SECONDS` changes the wait after the library scan (default 300). `--no-stash` skips the Stash steps; a new step that needs Stash must be skipped under that flag too.

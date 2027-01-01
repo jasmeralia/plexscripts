@@ -69,6 +69,13 @@ class TestTransCandidates:
         assert result.candidates == []
         assert [c.name for c in result.likely_partners] == ["Partner"]
 
+    def test_solo_means_the_solo_composition_not_one_writer(self) -> None:
+        videos = _videos(("a", ["New Star"], [TRANS]), ("b", ["New Star"], [TRANS, SOLO]))
+
+        result = suggestions.find_trans_candidates(videos, [])
+
+        assert result.candidates[0].solo_videos == 1
+
     def test_ignores_locked_videos_and_placeholder_writers(self) -> None:
         videos = _videos(("a", ["New Star"], [TRANS, LOCKED]), ("b", ["TBD"], [TRANS]))
 
@@ -89,7 +96,7 @@ class TestUnidentifiedTransVideos:
 class TestRedheadCandidates:
     def test_solo_red_evidence_is_strong_and_co_star_only_is_weak(self) -> None:
         videos = _videos(
-            ("a", ["Solo Red"], [RED]),
+            ("a", ["Solo Red"], [RED, SOLO]),
             ("b", ["Co Star", "Other"], [RED]),
         )
 
@@ -99,7 +106,7 @@ class TestRedheadCandidates:
         assert {c.name for c in result.weak} == {"Co Star", "Other"}
 
     def test_a_different_hair_color_on_solo_content_disqualifies(self) -> None:
-        videos = _videos(("a", ["Dyer"], [RED]), ("b", ["Dyer"], [BLONDE]))
+        videos = _videos(("a", ["Dyer"], [RED, SOLO]), ("b", ["Dyer"], [BLONDE, SOLO]))
 
         result = suggestions.find_redhead_candidates(videos, [])
 
@@ -108,9 +115,9 @@ class TestRedheadCandidates:
 
     def test_unset_hair_and_multi_writer_colors_do_not_disqualify(self) -> None:
         videos = _videos(
-            ("a", ["Keeper"], [RED]),
-            ("b", ["Keeper"], []),
-            ("c", ["Keeper"], ["01: Hair: Unknown"]),
+            ("a", ["Keeper"], [RED, SOLO]),
+            ("b", ["Keeper"], [SOLO]),
+            ("c", ["Keeper"], ["01: Hair: Unknown", SOLO]),
             ("d", ["Keeper", "Other"], [BLONDE]),
         )
 
@@ -119,11 +126,21 @@ class TestRedheadCandidates:
         assert [c.name for c in result.strong] == ["Keeper"]
 
     def test_locked_videos_are_ignored(self) -> None:
-        videos = _videos(("a", ["Keeper"], [RED]), ("b", ["Keeper"], [BLONDE, LOCKED]))
+        videos = _videos(("a", ["Keeper"], [RED, SOLO]), ("b", ["Keeper"], [BLONDE, SOLO, LOCKED]))
 
         result = suggestions.find_redhead_candidates(videos, [])
 
         assert [c.name for c in result.strong] == ["Keeper"]
+
+    def test_a_single_writer_video_outside_the_solo_composition_is_not_solo_content(self) -> None:
+        videos = _videos(("a", ["Red Alone"], [RED]), ("b", ["Mixed"], [RED, SOLO]), ("c", ["Mixed"], [BLONDE]))
+
+        result = suggestions.find_redhead_candidates(videos, [])
+
+        assert [c.name for c in result.weak] == ["Red Alone"]
+        assert [c.name for c in result.strong] == ["Mixed"]
+        assert result.strong[0].other_colors == {"Blonde": 1}
+        assert result.disqualified == []
 
     def test_weak_candidates_count_videos_not_explained_by_a_listed_redhead(self) -> None:
         videos = _videos(("a", ["Co Star", "Listed"], [RED]), ("b", ["Co Star", "Other"], [RED]))
@@ -137,10 +154,11 @@ class TestRedheadCandidates:
 class TestRedheadAudit:
     def test_flags_conflicting_colors_missing_names_and_missing_evidence(self) -> None:
         videos = _videos(
-            ("a", ["Conflicted"], [RED]),
-            ("b", ["Conflicted"], [RED, BLONDE]),
+            ("a", ["Conflicted"], [RED, SOLO]),
+            ("b", ["Conflicted"], [RED, BLONDE, SOLO]),
             ("c", ["Unproven"], []),
-            ("d", ["Fine"], [RED]),
+            ("d", ["Fine"], [RED, SOLO]),
+            ("e", ["Fine"], [BLONDE]),
         )
 
         audit = suggestions.audit_redheads(videos, ["Conflicted", "Unproven", "Fine", "Absent"])

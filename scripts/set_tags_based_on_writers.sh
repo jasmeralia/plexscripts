@@ -20,6 +20,8 @@ REFERENCE_DIR=${PLEXADM_REFERENCE_DIR:-/usr/local/share/plexadm/reference}
 "$PLEXADM" collection add-writers '01: Hair: Blue' "${REFERENCE_DIR}/writers_blue_hair.txt"
 "$PLEXADM" collection add-writers '01: Hair: Brunette' "${REFERENCE_DIR}/writers_brunette.txt"
 "$PLEXADM" collection add-writers '01: Hair: Red' "${REFERENCE_DIR}/writers_redhead.txt"
+# Videos with several writers who are all listed redheads. Add only: hand-added videos stay.
+"$PLEXADM" collection add-exclusive-writers '01: Theme: Redhead Exclusive' "${REFERENCE_DIR}/writers_redhead.txt"
 
 "$PLEXADM" collection add-writers '01: Activity: Completely Throated' "${REFERENCE_DIR}/writers_completely_throated.txt"
 "$PLEXADM" collection add-writer '01: Activity: Extreme Throating' "Tiptobase69"

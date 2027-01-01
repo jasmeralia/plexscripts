@@ -621,6 +621,59 @@ class TestCollectionHandlers:
         delete_collection.assert_not_called()
         create_collection.assert_not_called()
 
+    def test_sync_single_writer_no_composition_holds_only_one_writer_videos(self) -> None:
+        stale = _video("Stale", writers=["A"])
+        target = SimpleNamespace(title=cli.SINGLE_WRITER_COLLECTION, smart=False, items=MagicMock(return_value=[stale]))
+        single = _video("Single", writers=["A"])
+        several = _video("Several", writers=["A", "B"])
+        nobody = _video("Nobody")
+        ctx = MagicMock()
+        ctx.section.collections.return_value = [
+            SimpleNamespace(title="01: Composition: Solo"),
+            SimpleNamespace(title=cli.NON_SEXUAL_COLLECTION),
+            target,
+        ]
+        ctx.search.return_value = [single, several, nobody]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=1) as add_items,
+            patch.object(cli, "remove_items", return_value=1) as remove_items,
+            patch.object(cli, "sort_collection_by_title"),
+        ):
+            assert cli.sync_single_writer_no_composition(_args(collection=cli.SINGLE_WRITER_COLLECTION)) == 0
+
+        ctx.search.assert_called_once_with(
+            filters={
+                "and": [
+                    {"collection!": "01: Category: Non-Sexual"},
+                    {"collection!": "01: Composition: Solo"},
+                ]
+            },
+            reload=True,
+        )
+        add_items.assert_called_once_with(target, [single], dry_run=False)
+        remove_items.assert_called_once_with(target, [stale], dry_run=False)
+
+    def test_sync_single_writer_no_composition_never_replaces_a_smart_collection(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        smart = SimpleNamespace(title=cli.SINGLE_WRITER_COLLECTION, smart=True, items=MagicMock(return_value=[]))
+        ctx = MagicMock()
+        ctx.section.collections.return_value = [smart]
+        ctx.search.return_value = [_video("Single", writers=["A"])]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "delete_collection") as delete_collection,
+            patch.object(cli, "create_collection") as create_collection,
+        ):
+            assert cli.sync_single_writer_no_composition(_args(collection=cli.SINGLE_WRITER_COLLECTION)) == 1
+
+        delete_collection.assert_not_called()
+        create_collection.assert_not_called()
+        assert "Rename it first" in capsys.readouterr().out
+
     def test_sync_no_hair_color_points_indie_smart_collection_at_manual_base(self) -> None:
         base = SimpleNamespace(
             title=cli.NO_HAIR_COLOR_REVIEW_COLLECTION,
@@ -1498,3 +1551,73 @@ class TestArgumentDispatch:
 
         assert seen[0].scenes is True
         assert "audit log writes failed" in capsys.readouterr().out
+
+
+class TestAddExclusiveWriters:
+    TARGET = "01: Theme: Redhead Exclusive"
+
+    def _run(
+        self, tmp_path: Path, collections: list[SimpleNamespace], videos: list[SimpleNamespace], names: str
+    ) -> tuple[int, MagicMock, MagicMock, MagicMock, MagicMock]:
+        writer_file = tmp_path / "writers.txt"
+        writer_file.write_text(names, encoding="utf-8")
+        ctx = MagicMock()
+        ctx.section.collections.return_value = collections
+        ctx.search.return_value = videos
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=1) as add_items,
+            patch.object(cli, "create_collection", return_value=1) as create_collection,
+            patch.object(cli, "remove_items") as remove_items,
+        ):
+            code = cli.add_exclusive_writers(_args(collection=self.TARGET, file=str(writer_file)))
+        return code, ctx, add_items, create_collection, remove_items
+
+    def test_adds_only_videos_whose_several_writers_are_all_listed(self, tmp_path: Path) -> None:
+        target = SimpleNamespace(title=self.TARGET, smart=False)
+        both = _video("Both", writers=["ONE", "Two"])
+        others = [
+            _video("Alone", writers=["One"]),
+            _video("Mixed", writers=["One", "Unlisted"]),
+            _video("Placeholder", writers=["One", "TBD"]),
+        ]
+
+        code, ctx, add_items, create_collection, remove_items = self._run(
+            tmp_path, [target], [both, *others], "One\nTwo\nTBD\n"
+        )
+
+        assert code == 0
+        add_items.assert_called_once_with(target, [both], dry_run=False)
+        create_collection.assert_not_called()
+        remove_items.assert_not_called()
+        filters = ctx.search.call_args.kwargs["filters"]["and"]
+        assert {"collection!": cli.LOCKED_COLLECTION} in filters
+        assert {"collection!": self.TARGET} in filters
+
+    def test_creates_the_collection_when_it_does_not_exist(self, tmp_path: Path) -> None:
+        both = _video("Both", writers=["One", "Two"])
+
+        code, ctx, add_items, create_collection, _ = self._run(tmp_path, [], [both], "One\nTwo\n")
+
+        assert code == 0
+        create_collection.assert_called_once_with(ctx.section, title=self.TARGET, items=[both], dry_run=False)
+        add_items.assert_not_called()
+        assert {"collection!": self.TARGET} not in ctx.search.call_args.kwargs["filters"]["and"]
+
+    def test_refuses_a_smart_collection(self, tmp_path: Path) -> None:
+        smart = SimpleNamespace(title=self.TARGET, smart=True)
+
+        code, ctx, add_items, create_collection, _ = self._run(tmp_path, [smart], [], "One\n")
+
+        assert code == 1
+        ctx.search.assert_not_called()
+        add_items.assert_not_called()
+        create_collection.assert_not_called()
+
+    def test_an_empty_writer_file_searches_nothing(self, tmp_path: Path) -> None:
+        code, ctx, add_items, create_collection, _ = self._run(tmp_path, [], [], "\n")
+
+        assert code == 0
+        ctx.search.assert_not_called()
+        add_items.assert_not_called()
+        create_collection.assert_not_called()

@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 from plexadm import suggestions as s
+from plexadm.comp_review import SINGLE_WRITER_COLLECTION
 from plexadm.plex import LOCK_BYPASS_COLLECTIONS
 
 EXAMPLES = 3
@@ -101,7 +102,12 @@ def _trans_section(result: s.TransResult) -> list[str]:
     ]
 
 
-def _redhead_section(result: s.HairResult, audit: s.RedheadAudit, other_references: dict[str, list[str]]) -> list[str]:
+def _redhead_section(
+    result: s.HairResult,
+    audit: s.RedheadAudit,
+    other_references: dict[str, list[str]],
+    shared_solo: list[s.Video],
+) -> list[str]:
     def also_listed(name: str) -> str:
         return ", ".join(
             filename
@@ -113,14 +119,18 @@ def _redhead_section(result: s.HairResult, audit: s.RedheadAudit, other_referenc
     return [
         "## 2. Redheads",
         "",
-        "Solo content means exactly one credited writer. Videos with no hair color (or `Unknown`) are ignored.",
+        f"Solo content means the `{s.SOLO}` collection, whatever the writer count. Videos with no hair color "
+        "(or `Unknown`) are ignored.",
+        "",
+        f"{len(shared_solo)} `{s.SOLO}` videos credit more than one writer, so each counts as solo evidence for "
+        f"all of them; check the tag or the writers: {_keys(video.rating_key for video in shared_solo) or 'none'}.",
         "",
         "### Suggested additions to `writers_redhead.txt`",
         "",
         "Red on at least one solo video and no other color on any solo video.",
         "",
         *_table(
-            ["Writer", "Solo red", "All red", "Other colors on shared videos", "Rating keys"],
+            ["Writer", "Solo red", "All red", "Other colors on other videos", "Rating keys"],
             (
                 [
                     c.name,
@@ -132,15 +142,21 @@ def _redhead_section(result: s.HairResult, audit: s.RedheadAudit, other_referenc
                 for c in result.strong
             ),
         ),
-        "### Weak evidence: red only on shared videos",
+        "### Weak evidence: red only outside solo content",
         "",
         "No solo video proves it. Only writers with a red video that no listed redhead is on are shown; the "
         f"other {len(result.weak) - len(unexplained)} are probably tagged red because of a co-star.",
         "",
         *_table(
-            ["Writer", "Red videos without a listed redhead", "All red", "Rating keys"],
+            ["Writer", "Red videos without a listed redhead", "All red", "Other colors", "Rating keys"],
             (
-                [c.name, c.unexplained_videos, len(c.red_videos), _keys(video.rating_key for video in c.red_videos)]
+                [
+                    c.name,
+                    c.unexplained_videos,
+                    len(c.red_videos),
+                    _counter(c.other_colors),
+                    _keys(video.rating_key for video in c.red_videos),
+                ]
                 for c in unexplained
             ),
         ),
@@ -192,15 +208,14 @@ def _exclusive_section(result: s.RedheadExclusive) -> list[str]:
     return [
         f"## 3. `{s.REDHEAD_EXCLUSIVE}`",
         "",
-        "Videos with two or more writers who are all in `writers_redhead.txt`. Not created: this is the list a "
-        "manual collection would hold.",
+        "Videos with two or more writers who are all in `writers_redhead.txt`. "
+        "`collection add-exclusive-writers` adds these and never removes, so videos added by hand stay. Videos "
+        "that depend on a suggested redhead stay out until the name is in the file.",
         "",
         f"The smart collections built on it would hold: **{len(female_only)}** for "
         f"`00A: 150 Exclusively Redhead Lesbians` (plus Female Only), and **{len(other_genders)}** for "
         f"`00A: Exclusively Redheads with other Genders` (not Solo, not Female Only). {unclassified} of the latter "
         "have no composition at all, so that filter also picks up unclassified videos.",
-        "",
-        "Because of its `01: Hair:` prefix, `sync-no-hair-color` would count the new collection as a hair color.",
         "",
         "### All writers listed",
         "",
@@ -282,7 +297,14 @@ def _existing_note(catalog: dict[str, Any], title: str) -> str:
 
 
 def _composition_gap_section(
-    catalog: dict[str, Any], number: int, title: str, videos: list[s.Video], appendix: str, heading: str
+    catalog: dict[str, Any],
+    number: int,
+    title: str,
+    videos: list[s.Video],
+    appendix: str,
+    heading: str,
+    *,
+    kept_by: str | None = None,
 ) -> list[str]:
     studios = Counter(video.studio or "(no studio)" for video in videos)
     return [
@@ -291,7 +313,7 @@ def _composition_gap_section(
         f"**{len(videos)}** videos (no `01: Composition:` collection, not Non-Sexual). "
         f"Full list in appendix {appendix}.",
         "",
-        _existing_note(catalog, title),
+        _existing_note(catalog, title) + (f" `{kept_by}` keeps it current." if kept_by else ""),
         "",
         "Top studios:",
         "",
@@ -410,14 +432,25 @@ def build_report(
         "- Rating keys identify videos in the export JSON.",
         "",
         *_trans_section(trans),
-        *_redhead_section(redheads, audit, other_hair_references),
+        *_redhead_section(
+            redheads,
+            audit,
+            other_hair_references,
+            [video for video in videos if video.solo and not video.locked and len(video.writers) > 1],
+        ),
         *_exclusive_section(exclusive),
         *_title_section(patterns, title_rules, min_members),
         *_composition_gap_section(
             catalog, 5, s.MULTIPLE_WRITER_COLLECTION, gaps.multiple, "A", "Multiple writers, no composition"
         ),
         *_composition_gap_section(
-            catalog, 6, s.SINGLE_WRITER_COLLECTION, gaps.single, "B", "Single writer, no composition"
+            catalog,
+            6,
+            SINGLE_WRITER_COLLECTION,
+            gaps.single,
+            "B",
+            "Single writer, no composition",
+            kept_by="collection sync-single-writer-no-composition",
         ),
         f"{len(gaps.no_writers)} further videos without a composition have no writer at all: "
         f"{_keys(video.rating_key for video in gaps.no_writers) or 'none'}.",

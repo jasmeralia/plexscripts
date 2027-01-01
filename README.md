@@ -188,12 +188,14 @@ report on each run:
 | --- | --- |
 | Trans MTF | Writers on Trans MTF videos missing from `writers_trans_mtf.txt` with no female-only or mixed female/male composition (an empty composition doesn't count) |
 | Redheads | Writers missing from `writers_redhead.txt` (a different hair color on solo content rules one out), and an audit of the listed names |
-| Redhead Exclusive | Videos whose two or more writers are all listed redheads |
+| Redhead Exclusive | Videos whose two or more writers are all listed redheads, and those that would join if the suggested names were listed |
 | Title patterns | Additions to `set_tags_based_on_title.sh` for regular `01:` collections (`--min-members`, default 50) |
 | No composition | Videos with multiple writers, or one writer, and no composition |
 | Title checks | Further title terms for `77: Misc Review: No Composition Title Checks` |
 
-`99: LOCKED` videos are left out of every analysis. "Solo content" means one credited writer. The
+`99: LOCKED` videos are left out of every analysis. "Solo content" means the
+`01: Composition: Solo` collection, whatever the writer count. The single- and multiple-writer
+sections go by writer count. The
 reference directory is `--reference-dir`, else `PLEXADM_REFERENCE_DIR`, else `reference/` (in the
 current directory or the checkout). Outside a checkout, writer files are read from the installed
 `/usr/local/share/plexadm/reference`, while the export and reports go to `./reference`. Both
@@ -563,6 +565,17 @@ other `01: Composition:` collection or to `01: Activity: Lesbian`:
 plexadm collection add-solo reference/writers_solo.txt
 ```
 
+Add videos that credit two or more writers who are all in a file:
+
+```bash
+plexadm collection add-exclusive-writers "01: Theme: Redhead Exclusive" reference/writers_redhead.txt
+```
+
+It creates the regular collection when needed and only ever adds, so videos added by hand stay. It
+refuses a smart collection, never changes `99: LOCKED` videos, and never counts `TBD` or `Unknown`
+as listed. `set_tags_based_on_writers.sh`, and so `mass_process.sh`, runs it. As a `01:` collection,
+`stash reconcile` also pushes it to Stash as the tag `Theme: Redhead Exclusive`.
+
 ### Copy Between Collections
 
 Copy membership from one collection to another:
@@ -773,6 +786,18 @@ commands after its optional Stash backfill and collection-copy step.
 If a target already exists as a smart collection, the command replaces it with a regular
 collection. It stops without replacing a target that currently contains any `99: LOCKED` videos,
 because deleting the smart collection would change those videos' memberships.
+
+`mass_process.sh` also keeps `70: Single Writer without Composition` holding the videos that credit
+exactly one writer, have no `01: Composition:` collection and are not Non-Sexual:
+
+```bash
+plexadm collection sync-single-writer-no-composition
+```
+
+It adds and removes, and leaves `99: LOCKED` videos alone. Smart filters cannot count writers, so
+the target must be a regular collection; unlike the two commands above, this one never replaces a
+smart collection of that name. The smart collection that only finds `TBD` writers is
+`70: Single Writer without Composition (TBD)`.
 
 ## Composition and Activity Taxonomy
 

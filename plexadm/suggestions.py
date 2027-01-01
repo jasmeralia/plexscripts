@@ -18,19 +18,17 @@ from urllib.parse import parse_qsl
 
 from plexadm.comp_review import COMPOSITION_PREFIX, composition_collection
 from plexadm.plex import LOCKED_COLLECTION
-from plexadm.writers import normalize_title
+from plexadm.writers import PLACEHOLDER_WRITERS, all_listed_co_writers, normalize_title
 
 TRANS_COLLECTION = "01: Attributes: Trans MTF"
 HAIR_PREFIX = "01: Hair:"
 RED_HAIR = "01: Hair: Red"
-REDHEAD_EXCLUSIVE = "01: Hair: Redhead Exclusive"
+REDHEAD_EXCLUSIVE = "01: Theme: Redhead Exclusive"
 NON_SEXUAL = "01: Category: Non-Sexual"
 FEMALE_ONLY = composition_collection("Female Only")
 SOLO = composition_collection("Solo")
 TITLE_CHECKS_COLLECTION = "77: Misc Review: No Composition Title Checks"
-SINGLE_WRITER_COLLECTION = "70: Single Writer without Composition"
 MULTIPLE_WRITER_COLLECTION = "70: Multiple Writers without Composition"
-PLACEHOLDER_WRITERS = frozenset({"tbd", "unknown"})
 
 # Female-only or mixed female/male content. Orgy and Twosome say nothing about who is in them.
 TRANS_DISQUALIFYING = frozenset(
@@ -110,9 +108,14 @@ class Video:
 
     @cached_property
     def hair(self) -> frozenset[str]:
-        """Hair colors set on the video. Unknown and Redhead Exclusive are not colors."""
-        ignored = {f"{HAIR_PREFIX} Unknown", REDHEAD_EXCLUSIVE}
-        return frozenset(c for c in self.collections if c.startswith(HAIR_PREFIX) and c not in ignored)
+        """Hair colors set on the video. Unknown is not a color."""
+        unknown = f"{HAIR_PREFIX} Unknown"
+        return frozenset(c for c in self.collections if c.startswith(HAIR_PREFIX) and c != unknown)
+
+    @property
+    def solo(self) -> bool:
+        """Solo content is what the Solo composition says it is, whatever the writer count."""
+        return SOLO in self.collections
 
 
 def videos_from_catalog(catalog: dict[str, Any]) -> list[Video]:
@@ -157,7 +160,7 @@ class TransCandidate:
 
     @property
     def solo_videos(self) -> int:
-        return sum(1 for video in self.trans_videos if len(video.writers) == 1)
+        return sum(1 for video in self.trans_videos if video.solo)
 
 
 @dataclass
@@ -221,7 +224,7 @@ class HairResult:
 
 
 def _solo(videos: list[Video]) -> list[Video]:
-    return [video for video in videos if len(video.writers) == 1]
+    return [video for video in videos if video.solo]
 
 
 def other_colors(videos: Iterable[Video]) -> Counter[str]:
@@ -305,13 +308,15 @@ def find_redhead_exclusive(
     videos: list[Video], reference: Iterable[str], candidates: Iterable[str]
 ) -> RedheadExclusive:
     """Videos with two or more writers who are all redheads. A TBD writer is never one."""
-    listed = _keys(reference) - PLACEHOLDER_WRITERS
-    accepted = listed | (_keys(candidates) - PLACEHOLDER_WRITERS)
-    multiple = [video for video in _unlocked(videos) if len(video.writers) > 1]
+    listed = _keys(reference)
+    accepted = listed | _keys(candidates)
+    multiple = _unlocked(videos)
     return RedheadExclusive(
-        confirmed=[video for video in multiple if _keys(video.writers) <= listed],
+        confirmed=[video for video in multiple if all_listed_co_writers(video.writers, listed)],
         if_candidates_accepted=[
-            video for video in multiple if _keys(video.writers) <= accepted and not _keys(video.writers) <= listed
+            video
+            for video in multiple
+            if all_listed_co_writers(video.writers, accepted) and not all_listed_co_writers(video.writers, listed)
         ],
     )
 

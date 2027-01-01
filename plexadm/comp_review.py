@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from itertools import combinations
 
 COMPOSITION_PREFIX = "01: Composition: "
+# Kept by `collection sync-single-writer-no-composition`; a smart filter cannot count writers.
+SINGLE_WRITER_COLLECTION = "70: Single Writer without Composition"
 LESBIAN_COLLECTION = "01: Activity: Lesbian"
 
 COMP_REVIEW_PREFIX = "77: Comp Review: "

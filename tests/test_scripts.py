@@ -247,3 +247,19 @@ def test_mass_process_rejects_bad_sleep_values_before_doing_anything(tmp_path: P
     assert error.value.returncode == 2
     assert "--sleep needs a whole number of seconds" in error.value.stderr
     assert not (tmp_path / "calls.log").exists()
+
+
+def test_mass_process_keeps_the_single_writer_and_redhead_exclusive_collections(tmp_path: Path) -> None:
+    calls = _run("mass_process.sh", tmp_path)
+
+    exclusive = [
+        "collection",
+        "add-exclusive-writers",
+        "01: Theme: Redhead Exclusive",
+        f"{tmp_path}/writers_redhead.txt",
+    ]
+    single = ["collection", "sync-single-writer-no-composition"]
+    assert calls.count(exclusive) == 1
+    # Compositions added by the Stash backfill must be in place before the review is synced.
+    backfill = next(index for index, call in enumerate(calls) if call[:2] == ["stash", "backfill-tags"])
+    assert calls.index(single) > backfill
