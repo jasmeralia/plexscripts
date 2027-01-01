@@ -448,6 +448,40 @@ class TestSyncSmartCollections:
 
 
 class TestAddSearchResults:
+    def test_multiple_patterns_are_or_combined_in_one_search(self) -> None:
+        collection = MagicMock(title="Target")
+        ctx = MagicMock()
+        ctx.collection.return_value = collection
+        first = MagicMock(title="First")
+        second = MagicMock(title="Second")
+        ctx.search.return_value = [first, second]
+
+        args = argparse.Namespace(
+            config=None,
+            dry_run=False,
+            collection="Target",
+            pattern=["alpha", "beta"],
+            exclude_collection=None,
+            exclude_collection_prefix=None,
+        )
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=2) as add_items,
+        ):
+            assert cli.add_search_results(args) == 0
+
+        ctx.search.assert_called_once_with(
+            filters={"and": [{"collection!": "Target"}, {"or": [{"title": "alpha"}, {"title": "beta"}]}]},
+            reload=True,
+        )
+        add_items.assert_called_once_with(collection, [first, second], dry_run=False)
+
+    def test_parser_accepts_multiple_patterns(self) -> None:
+        args = cli.build_parser().parse_args(["collection", "add-search", "Target", "alpha", "beta"])
+
+        assert args.pattern == ["alpha", "beta"]
+
     def test_exclude_collection_adds_plex_side_filters(self) -> None:
         collection = MagicMock(title="01: Composition: Solo")
         ctx = MagicMock()

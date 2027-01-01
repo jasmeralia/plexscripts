@@ -41,7 +41,16 @@ from plexadm.config import (
 from plexadm.console import fail, info, ok, warn
 from plexadm.dupes_report import DEFAULT_DUPES_BASE_DIR, _translate_path
 from plexadm.dupes_report import dupes_report as tools_dupes_report
-from plexadm.filters import and_filter, in_collection, not_in_collection, rated, title_contains, unrated, writer_any
+from plexadm.filters import (
+    and_filter,
+    in_collection,
+    not_in_collection,
+    or_filter,
+    rated,
+    title_contains,
+    unrated,
+    writer_any,
+)
 from plexadm.plex import (
     LOCKED_COLLECTION,
     NO_STUDIO_COLLECTION,
@@ -239,8 +248,11 @@ def add_matching_titles(args: argparse.Namespace) -> int:
 def add_search_results(args: argparse.Namespace) -> int:
     ctx = build_context(args)
     collection = ctx.collection(args.collection)
+    patterns = args.pattern if isinstance(args.pattern, list) else [args.pattern]
+    pattern_filters = [title_contains(pattern) for pattern in patterns]
+    title_filter = pattern_filters[0] if len(pattern_filters) == 1 else or_filter(*pattern_filters)
     exclusions = [not_in_collection(name) for name in args.exclude_collection or []]
-    filters = and_filter(not_in_collection(collection.title), title_contains(args.pattern), *exclusions)
+    filters = and_filter(not_in_collection(collection.title), title_filter, *exclusions)
     print(info(f"Search filters: {filters}"))
     results = ctx.search(filters=filters, reload=True)
     prefixes = tuple(args.exclude_collection_prefix or [])
@@ -2233,16 +2245,23 @@ def _build_collection_commands(sub: Any) -> None:
     add_search = _make_sub(
         collection_sub,
         "add-search",
-        help="Add videos to COLLECTION via a Plex server-side title search.",
+        help="Add videos to COLLECTION via one or more Plex server-side title searches.",
         description=(
-            "Use Plex's server-side title search for PATTERN and add any matches that\n"
-            "are not already in COLLECTION. Faster than `add-title` for big libraries\n"
-            "but matches per Plex's search semantics, not a pure substring."
+            "Use Plex's server-side title search for one or more PATTERN values and add videos matching any of them\n"
+            "that are not already in COLLECTION. Multiple patterns are OR-combined in one Plex search request.\n"
+            "Faster than repeated `add-title` or `add-search` calls for big libraries, but matches per Plex's\n"
+            "search semantics, not a pure substring."
         ),
-        epilog="Example:\n  plexadm collection add-search '01: Prop: Fuck Machine' 'fuckmachine'",
+        epilog=(
+            "Examples:\n"
+            "  plexadm collection add-search '01: Prop: Fuck Machine' 'fuck machine' 'fuckmachine'\n"
+            "  plexadm collection add-search '01: Activity: Anal' 'Anal' 'sodomy' 'sodomiz'"
+        ),
     )
     add_search.add_argument("collection", metavar="COLLECTION", help="Target collection name.")
-    add_search.add_argument("pattern", metavar="PATTERN", help="Text passed to the Plex title search.")
+    add_search.add_argument(
+        "pattern", metavar="PATTERN", nargs="+", help="One or more texts passed to Plex title search."
+    )
     add_search.add_argument(
         "--exclude-collection",
         action="append",
