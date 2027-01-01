@@ -39,7 +39,7 @@ install-system:
 	install -d $(INSTALL_BIN)/plexadm-scripts
 	find scripts -maxdepth 1 -type f -name '*.sh' -exec install -m 0755 {} $(INSTALL_BIN)/plexadm-scripts/ \;
 	install -d $(INSTALL_SHARE)/reference
-	find reference -maxdepth 1 -type f \( -name '*.txt' -o -name '*.json' \) -exec install -m 0644 {} $(INSTALL_SHARE)/reference/ \;
+	find reference -maxdepth 1 -type f \( -name '*.txt' -o -name '*.json' \) ! -name 'library_export.json' -exec install -m 0644 {} $(INSTALL_SHARE)/reference/ \;
 	install -d $(INSTALL_SHARE)/completions
 	$(INSTALL_VENV)/bin/register-python-argcomplete --shell bash plexadm > $(INSTALL_SHARE)/completions/plexadm.bash
 	$(INSTALL_VENV)/bin/register-python-argcomplete --shell zsh plexadm > $(INSTALL_SHARE)/completions/plexadm.zsh

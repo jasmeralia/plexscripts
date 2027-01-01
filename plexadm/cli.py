@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +95,13 @@ HAIR_COLOR_PREFIX = "01: Hair:"
 PPV_COLLECTION = "01: Category: PPV"
 PPV_FILENAME_PATTERN = "*- PPV *"
 SOLO_COLLECTION = composition_collection("Solo")
+DEFAULT_CATALOG_NAME = "library_export.json"
+OTHER_HAIR_FILES = (
+    "writers_black_hair.txt",
+    "writers_blonde.txt",
+    "writers_blue_hair.txt",
+    "writers_brunette.txt",
+)
 DEFAULT_SHORT_VIDEO_MAX_DURATION_MS = 90_000
 
 WOWGIRLS_ALIASES = {
@@ -1349,6 +1358,60 @@ def inventory_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reference_dir() -> Path:
+    return Path(os.environ.get("PLEXADM_REFERENCE_DIR") or "reference")
+
+
+def catalog_export(args: argparse.Namespace) -> int:
+    from plexadm.catalog import build_catalog, write_catalog
+
+    output = Path(args.output) if args.output else _reference_dir() / DEFAULT_CATALOG_NAME
+    catalog = build_catalog(build_context(args))
+    write_catalog(catalog, output)
+    print(
+        ok(
+            f"Exported {len(catalog['videos'])} videos, {len(catalog['collections'])} collections and "
+            f"{len(catalog['writers'])} writers to {output}"
+        )
+    )
+    return 0
+
+
+def _default_title_rules() -> Path:
+    checkout = Path(__file__).resolve().parents[1] / "scripts" / "set_tags_based_on_title.sh"
+    return checkout if checkout.exists() else Path("/usr/local/bin/plexadm-scripts/set_tags_based_on_title.sh")
+
+
+def catalog_suggest(args: argparse.Namespace) -> int:
+    from plexadm.catalog import load_catalog
+    from plexadm.suggestion_report import build_report
+    from plexadm.suggestions import parse_title_rules
+
+    reference_dir = Path(args.reference_dir) if args.reference_dir else _reference_dir()
+    catalog = load_catalog(Path(args.input) if args.input else reference_dir / DEFAULT_CATALOG_NAME)
+    rules_path = Path(args.title_rules) if args.title_rules else _default_title_rules()
+    other_hair = {
+        name: read_writer_file(reference_dir / name) for name in OTHER_HAIR_FILES if (reference_dir / name).exists()
+    }
+    report, counts = build_report(
+        catalog,
+        trans_reference=read_writer_file(reference_dir / "writers_trans_mtf.txt"),
+        redhead_reference=read_writer_file(reference_dir / "writers_redhead.txt"),
+        other_hair_references=other_hair,
+        title_rules=parse_title_rules(rules_path.read_text(encoding="utf-8")),
+        min_members=args.min_members,
+    )
+    # A new file each run, so a report being reviewed or annotated is never overwritten.
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    output = Path(args.output) if args.output else reference_dir / f"taxonomy_suggestions_{stamp}.md"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(report, encoding="utf-8")
+    for name, count in counts.items():
+        print(info(f"{name}: {count}"))
+    print(ok(f"Suggestion report written to {output}"))
+    return 0
+
+
 def _filters_reference_collection(node: Any, target_key: str) -> bool:
     """Recursively check whether a smart collection's parsed filter tree (as returned by
     plexapi's `Collection.filters()`) contains a "collection" condition matching target_key,
@@ -1894,6 +1957,7 @@ def build_parser() -> argparse.ArgumentParser:
     _build_library_commands(sub)
     _build_stash_commands(sub)
     _build_inventory_commands(sub)
+    _build_catalog_commands(sub)
     _build_completion_commands(sub)
 
     _attach_dynamic_completers(parser)
@@ -3645,6 +3709,81 @@ def _build_inventory_commands(sub: Any) -> None:
         help="Skip cross-checking the plexadm-audit trail; just report raw changes.",
     )
     set_func(diff_parser, inventory_diff)
+
+
+def _build_catalog_commands(sub: Any) -> None:
+    catalog_parser = _make_sub(
+        sub,
+        "catalog",
+        help="Export the library to JSON and build taxonomy suggestion reports from it.",
+        description=(
+            "Read-only. 'export' writes every video with its writer and collection ids to one\n"
+            "JSON file; 'suggest' analyses that file, without contacting Plex, and writes a\n"
+            "markdown report of suggested changes for you to review. Neither changes Plex or\n"
+            "any reference file. Both files contain real writer names: keep them out of git."
+        ),
+        epilog="Examples:\n  plexadm catalog export\n  plexadm catalog suggest",
+    )
+    catalog_sub = _add_subparsers(catalog_parser, dest="catalog_command", title="catalog subcommands")
+
+    export_parser = _make_sub(
+        catalog_sub,
+        "export",
+        help="Write every video with its writer and collection ids to a JSON file.",
+        description=(
+            "Write one JSON file holding every video (rating key, titles, studio, writers with\n"
+            "ids, collection tags with ids, file paths), every collection (rating key, tag id,\n"
+            "smart flag, filter) and every writer (id, video count). Takes about a minute."
+        ),
+        epilog="Example:\n  plexadm catalog export --output /tmp/library.json",
+    )
+    export_parser.add_argument(
+        "--output",
+        metavar="PATH",
+        help=f"Where to write the JSON (default: {DEFAULT_CATALOG_NAME} in PLEXADM_REFERENCE_DIR, else reference/).",
+    )
+    set_func(export_parser, catalog_export)
+
+    suggest_parser = _make_sub(
+        catalog_sub,
+        "suggest",
+        help="Write a markdown report of taxonomy suggestions from an export (no Plex access).",
+        description=(
+            "Analyse an export and write a new markdown report suggesting: Trans MTF and redhead\n"
+            "writers missing from the reference files (and an audit of the redhead file), videos\n"
+            "for a redhead-exclusive collection, title patterns for popular '01:' collections,\n"
+            "videos with writers but no composition, and more title-check terms. Changes nothing."
+        ),
+        epilog="Example:\n  plexadm catalog suggest",
+    )
+    suggest_parser.add_argument(
+        "--input",
+        metavar="PATH",
+        help=f"Export to analyse (default: {DEFAULT_CATALOG_NAME} in the reference directory).",
+    )
+    suggest_parser.add_argument(
+        "--output",
+        metavar="PATH",
+        help="Report path (default: taxonomy_suggestions_<timestamp>.md in the reference directory).",
+    )
+    suggest_parser.add_argument(
+        "--reference-dir",
+        metavar="PATH",
+        help="Directory holding the writer reference files (default: PLEXADM_REFERENCE_DIR, else reference/).",
+    )
+    suggest_parser.add_argument(
+        "--title-rules",
+        metavar="PATH",
+        help="Script whose add-search patterns are already covered (default: set_tags_based_on_title.sh).",
+    )
+    suggest_parser.add_argument(
+        "--min-members",
+        type=int,
+        default=50,
+        metavar="N",
+        help="Only suggest title patterns for '01:' collections with at least N videos (default: 50).",
+    )
+    set_func(suggest_parser, catalog_suggest)
 
 
 def main(argv: list[str] | None = None) -> int:
