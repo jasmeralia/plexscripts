@@ -116,13 +116,38 @@ def test_other_failures_in_copy_collections_do_not_stop_mass_process(tmp_path: P
 def test_title_tagging_treats_lesbian_as_an_activity(tmp_path: Path) -> None:
     calls = _run("set_tags_based_on_title.sh", tmp_path)
 
-    assert ["collection", "add-search", LESBIAN, " gg "] in calls
-    assert ["collection", "add-search", LESBIAN, "Lesbian"] in calls
+    assert ["collection", "add-search", LESBIAN, " gg ", "Lesbian"] in calls
     solo = [call for call in calls if call[2] == "01: Composition: Solo"]
-    assert len(solo) == 2
-    for call in solo:
-        # Lesbian is no longer covered by the composition prefix, so it is excluded by name.
-        assert call[call.index("--exclude-collection") + 1] == LESBIAN
+    assert len(solo) == 1
+    assert solo[0][3:5] == ["herself", "myself"]
+    # Lesbian is no longer covered by the composition prefix, so it is excluded by name.
+    assert solo[0][solo[0].index("--exclude-collection") + 1] == LESBIAN
+
+
+def test_title_tagging_aggregates_repeated_patterns_by_collection(tmp_path: Path) -> None:
+    calls = _run("set_tags_based_on_title.sh", tmp_path)
+
+    fauxcest = [call for call in calls if call[2] == "01: Theme: Fauxcest"]
+    assert len(fauxcest) == 1
+    assert fauxcest[0][3:] == [
+        "daddy",
+        "step brother",
+        "step dad",
+        "step daughter",
+        "step mom",
+        "step sis",
+        "step-brother",
+        "step-dad",
+        "step-daughter",
+        "step-mom",
+        "step-sis",
+        "stepbrother",
+        "stepdad",
+        "stepdaughter",
+        "stepmom",
+        "stepsis",
+    ]
+    assert len([call for call in calls if call[1] == "add-search"]) == 30
 
 
 @pytest.mark.parametrize("source", ["FF Only", "FFF+"])

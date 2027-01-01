@@ -486,9 +486,12 @@ Use Plex search filters to add title matches not already in the collection:
 
 ```bash
 plexadm collection add-search "01: Category: Anal" "Anal"
+plexadm collection add-search "01: Theme: Fauxcest" "daddy" "step brother" "step dad"
 ```
 
-This is what `scripts/set_tags_based_on_title.sh` uses.
+Multiple patterns are OR-combined in one Plex search request, so a video matching one or more patterns is
+added once. This is what `scripts/set_tags_based_on_title.sh` uses to combine repeated searches for the same
+collection and reduce Plex API calls.
 
 ### Add By Writer
 
