@@ -186,6 +186,11 @@ class TestFormatCollectionNames:
 
         assert args.collection == expected
 
+    def test_sync_single_writer_no_composition_has_its_own_default_target(self) -> None:
+        args = cli.build_parser().parse_args(["collection", "sync-single-writer-no-composition"])
+
+        assert args.collection == "70: Single Writer without Composition"
+
     def test_mass_process_runs_both_missing_taxonomy_sync_commands(self) -> None:
         text = (Path(__file__).resolve().parents[1] / "scripts" / "mass_process.sh").read_text()
 

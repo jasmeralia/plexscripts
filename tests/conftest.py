@@ -22,5 +22,7 @@ def _isolate_from_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("PLEXADM_CONFIG", str(config_path))
     monkeypatch.delenv("PLEXADM_COMP_CONFLICT_GUARD", raising=False)
     audit.configure(LoggingConfig(sink="file", file=FileSinkConfig(path=log_path)))
+    # The count is process-wide, so a test that provokes a write failure would fail later main() calls.
+    monkeypatch.setattr(audit, "_FAILURE_COUNT", 0)
     yield
     audit.configure(LoggingConfig(sink="file", file=FileSinkConfig(path=log_path)))

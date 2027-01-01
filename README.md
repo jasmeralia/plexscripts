@@ -160,6 +160,55 @@ plexadm inventory diff
 `scripts/mass_process.sh` records an inventory snapshot at the end of each run, after its
 Plex and Stash synchronization steps.
 
+### Library export and suggestions (`plexadm catalog`)
+
+Both commands are read-only: neither changes Plex, a reference file or a script.
+
+```bash
+plexadm catalog export     # reference/library_export.json, about 20 seconds
+plexadm catalog suggest    # reference/taxonomy_suggestions_<timestamp>.md, no Plex access
+```
+
+`export` writes one JSON file for later analysis and changes, so they don't have to requery the
+API:
+
+- `videos`: rating key, guid, title, sort title, studio, date added, duration, file paths,
+  writers (`id`, `name`) and stored collections (`id`, `rating_key`, `title`)
+- `collections`: every collection, with `rating_key`, `tag_id` (the id smart filters use), smart
+  flag, item count and, for smart collections, the filter URI. Videos never list smart collections.
+- `writers`: `id`, `name` and video count
+
+This differs from `plexadm inventory`, which records names and titles in OpenSearch to detect
+drift and holds no ids, smart flags or filter definitions.
+
+`suggest` reads the export plus the writer files in the reference directory and writes a new
+report on each run:
+
+| Section | What it suggests |
+| --- | --- |
+| Trans MTF | Writers on Trans MTF videos missing from `writers_trans_mtf.txt` with no female-only or mixed female/male composition (an empty composition doesn't count) |
+| Redheads | Writers missing from `writers_redhead.txt` (a different hair color on solo content rules one out), and an audit of the listed names |
+| Redhead Exclusive | Videos whose two or more writers are all listed redheads with no other hair color tagged, those that would join if the suggested names were listed, and those a hair tag leaves out |
+| Title patterns | Additions to `set_tags_based_on_title.sh` for regular `01:` collections (`--min-members`, default 50) |
+| No composition | Videos with multiple writers, or one writer, and no composition |
+| Title checks | Further title terms for `77: Misc Review: No Composition Title Checks` |
+
+`99: LOCKED` videos are left out of every analysis. "Solo content" means the
+`01: Composition: Solo` collection, whatever the writer count. The single- and multiple-writer
+sections go by writer count. The
+reference directory is `--reference-dir`, else `PLEXADM_REFERENCE_DIR`, else `reference/` (in the
+current directory or the checkout). Outside a checkout, writer files are read from the installed
+`/usr/local/share/plexadm/reference`, while the export and reports go to `./reference`. Both
+output files contain real writer names, so keep them out of git (`reference/` is ignored).
+
+#### How Plex matches titles
+
+`collection add-search` and smart-filter `title` terms are not substring searches. Each word of a
+pattern must start a word of the title, in order, with gaps allowed: `ass` matches "Asshole",
+`tight ass` matches "Tight Little Ass", and `throat` does not match "Deepthroat". Leading spaces
+do nothing, and a trailing space only excludes a title that ends in the word, so `" Oil "` still
+matches "Oily". This was established against the live server.
+
 ## Install
 
 Install local development dependencies into `.venv/`:
@@ -278,6 +327,7 @@ plexadm writers ...
 plexadm smart-collections ...
 plexadm tools ...
 plexadm top ...
+plexadm catalog ...
 ```
 
 All Plex-backed subcommands support:
@@ -515,6 +565,21 @@ other `01: Composition:` collection or to `01: Activity: Lesbian`:
 plexadm collection add-solo reference/writers_solo.txt
 ```
 
+Add videos that credit two or more writers who are all in a file:
+
+```bash
+plexadm collection add-exclusive-writers "01: Theme: Redhead Exclusive" \
+  reference/writers_redhead.txt --hair-color Red
+```
+
+`--hair-color Red` also skips videos tagged with any `01: Hair:` collection other than Red,
+`Unknown` included. The command creates the regular collection when needed and only ever adds, so
+videos added by hand stay, and a member that stops qualifying stays until removed by hand. It
+refuses a smart collection, never changes `99: LOCKED` videos, and never counts `TBD` or `Unknown`
+as a listed writer. `mass_process.sh` runs it after the Stash backfill, so hair tags are in place
+first. As a `01:` collection, `stash reconcile` also pushes it to Stash as the tag
+`Theme: Redhead Exclusive`.
+
 ### Copy Between Collections
 
 Copy membership from one collection to another:
@@ -725,6 +790,18 @@ commands after its optional Stash backfill and collection-copy step.
 If a target already exists as a smart collection, the command replaces it with a regular
 collection. It stops without replacing a target that currently contains any `99: LOCKED` videos,
 because deleting the smart collection would change those videos' memberships.
+
+`mass_process.sh` also keeps `70: Single Writer without Composition` holding the videos that credit
+exactly one writer, have no `01: Composition:` collection and are not Non-Sexual:
+
+```bash
+plexadm collection sync-single-writer-no-composition
+```
+
+It adds and removes, and leaves `99: LOCKED` videos alone. Smart filters cannot count writers, so
+the target must be a regular collection; unlike the two commands above, this one never replaces a
+smart collection of that name. The smart collection that only finds `TBD` writers is
+`70: Single Writer without Composition (TBD)`.
 
 ## Composition and Activity Taxonomy
 

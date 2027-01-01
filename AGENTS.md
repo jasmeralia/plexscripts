@@ -75,6 +75,26 @@ Audit logging only ever records what plexadm itself did - it cannot show drift f
 
 **Known gap, found live (2026-08-27):** a `plexadm inventory diff` between the 2026-07-28 and 2026-08-27 snapshots showed 3,678 of 6,679 videos with collection changes, and 3,572 of those came back `UNATTRIBUTED` - despite `[logging] sink = opensearch` pointing at the same cluster the diff cross-checks. The changes themselves looked like legitimate bulk tag-collection backfill (systematic `01:`-prefixed activity/attribute/theme gains plus `00C:`/`00D:` review-queue collections being cleared as videos got reviewed), not drift or corruption. The near-total lack of matching audit events across a change set that size suggests whatever bulk-tagged this run (`stash sync-tags` / `stash backfill-tags`, or a similar bulk path) may not be routing its Plex-side collection edits through the audited `plexadm.plex` helpers described above - unless the tagging happened outside plexadm entirely, in which case `UNATTRIBUTED` is correct as-is. Worth checking the audit call sites in the bulk-tagging commands before trusting `UNATTRIBUTED` as a strong signal on a large diff.
 
+## Library export and suggestion reports
+
+`plexadm catalog export` and `plexadm catalog suggest` (`plexadm.catalog`,
+`plexadm.suggestions`, `plexadm.suggestion_report`) are read-only and must stay that way: the
+report only proposes changes, which Morgan approves before anyone applies them. The export and
+reports hold real writer names; keep them under the ignored `reference/`.
+
+Plex's `title` filter (so `collection add-search` and smart filters) matches word starts in order,
+not substrings; see `plex_title_match` in `plexadm/suggestions.py` and the README. Padding a
+pattern with spaces does not make it match whole words.
+
+"Solo" content means membership of `01: Composition: Solo`, not a single credited writer. Writer
+count is only what the "single writer" and "multiple writers" rules are about.
+
+`01: Theme: Redhead Exclusive` is add-only (`collection add-exclusive-writers`), so hand-added
+videos survive. It takes videos whose writers are all listed redheads and that carry no `01: Hair:`
+tag other than Red, so `mass_process.sh` runs it after every step that can tag hair. `70: Single Writer without Composition` is a regular collection kept by
+`collection sync-single-writer-no-composition`; `... (TBD)` is a separate smart collection. Section
+listings cut writer lists to two names, so reload a video before testing all of its writers.
+
 ## Running Scripts
 
 Always run `scripts/mass_process.sh` in the background (e.g. `bash scripts/mass_process.sh &> /tmp/mass_process.log &`). It takes several minutes and should not block the terminal. `--sleep SECONDS` changes the wait after the library scan (default 300). `--no-stash` skips the Stash steps; a new step that needs Stash must be skipped under that flag too.

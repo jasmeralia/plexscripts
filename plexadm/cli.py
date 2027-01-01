@@ -3,13 +3,15 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +24,7 @@ from plexadm.comp_review import (
     COMPOSITIONS,
     FFF_ORGY_REVIEW_COLLECTION,
     LESBIAN_COLLECTION,
+    SINGLE_WRITER_COLLECTION,
     composition_collection,
     conflict_pairs,
     conflicting_collections,
@@ -79,7 +82,15 @@ from plexadm.plex import (
 from plexadm.progress import progress_prefix
 from plexadm.stash_reconcile import reconcile as stash_reconcile
 from plexadm.stash_sync_tags import sync_tags as stash_sync_tags
-from plexadm.writers import missing_title_writers, read_writer_file, replace_writer_in_title, writers_from_title
+from plexadm.writers import (
+    HAIR_PREFIX,
+    all_listed_co_writers,
+    has_other_hair_color,
+    missing_title_writers,
+    read_writer_file,
+    replace_writer_in_title,
+    writers_from_title,
+)
 
 INDEPENDENT_STUDIO = "Independent Content"
 MISC_REVIEW_PREFIX = "77: Misc Review: "
@@ -89,10 +100,20 @@ NO_COMPOSITION_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}No Composition"
 NO_HAIR_COLOR_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}No Hair Color"
 NO_HAIR_COLOR_INDIE_COLLECTION = f"{NO_HAIR_COLOR_REVIEW_COLLECTION} (Indie)"
 NON_SEXUAL_COLLECTION = "01: Category: Non-Sexual"
-HAIR_COLOR_PREFIX = "01: Hair:"
+HAIR_COLOR_PREFIX = HAIR_PREFIX
 PPV_COLLECTION = "01: Category: PPV"
 PPV_FILENAME_PATTERN = "*- PPV *"
 SOLO_COLLECTION = composition_collection("Solo")
+DEFAULT_CATALOG_NAME = "library_export.json"
+CHECKOUT_REFERENCE_DIR = Path(__file__).resolve().parents[1] / "reference"
+INSTALLED_REFERENCE_DIR = Path("/usr/local/share/plexadm/reference")
+REQUIRED_WRITER_FILES = ("writers_trans_mtf.txt", "writers_redhead.txt")
+OTHER_HAIR_FILES = (
+    "writers_black_hair.txt",
+    "writers_blonde.txt",
+    "writers_blue_hair.txt",
+    "writers_brunette.txt",
+)
 DEFAULT_SHORT_VIDEO_MAX_DURATION_MS = 90_000
 
 WOWGIRLS_ALIASES = {
@@ -304,6 +325,42 @@ def add_writers_file(args: argparse.Namespace) -> int:
     for index, video in enumerate(results, 1):
         print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{collection.title}'"))
     added = add_items(collection, results, dry_run=args.dry_run)
+    print(info(f"{len(results)} matches found, {added} collections added.{dry_run_note(args)}"))
+    return 0
+
+
+def add_exclusive_writers(args: argparse.Namespace) -> int:
+    """Add videos whose several writers are all in the file. Never removes, so hand-picked ones stay."""
+    ctx = build_context(args)
+    writers = read_writer_file(args.file)
+    if not writers:
+        print(warn(f"No writers in {args.file}; nothing to add."))
+        return 0
+    collections = _collections_by_title(ctx.section)
+    collection = collections.get(args.collection)
+    if collection is not None and collection.smart:
+        print(fail(f"Cannot add to '{args.collection}': it is a smart collection."))
+        return 1
+    clauses = [writer_any(writers), not_in_collection(LOCKED_COLLECTION)]
+    if collection is not None:
+        clauses.append(not_in_collection(args.collection))
+    filters = and_filter(*clauses)
+    print(info(f"Search filters: {filters}"))
+    # Section listings cut writer lists short, so every result has to be reloaded before it is judged.
+    results = [
+        video
+        for video in ctx.search(filters=filters, reload=True)
+        if all_listed_co_writers((str(writer) for writer in video.writers), writers)
+        and not (args.hair_color and has_other_hair_color(collection_titles(video), args.hair_color))
+    ]
+    for index, video in enumerate(results, 1):
+        print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{args.collection}'"))
+    if collection is not None:
+        added = add_items(collection, results, dry_run=args.dry_run)
+    elif results:
+        added = create_collection(ctx.section, title=args.collection, items=results, dry_run=args.dry_run)
+    else:
+        added = 0
     print(info(f"{len(results)} matches found, {added} collections added.{dry_run_note(args)}"))
     return 0
 
@@ -701,16 +758,26 @@ def _sync_missing_category_collection(
     category_prefix: str,
     additional_exclusions: set[str],
     dry_run: bool,
+    keep: Callable[[Any], bool] | None = None,
+    replace_smart: bool = True,
 ) -> int:
-    """Keep a regular review collection equal to videos with no category under a prefix."""
+    """Keep a regular review collection equal to videos with no category under a prefix.
+
+    `keep` narrows the videos further, for conditions a Plex filter cannot express.
+    """
     collections = _collections_by_title(ctx.section)
     category_names = {name for name in collections if name.startswith(category_prefix)}
     excluded_names = (category_names | additional_exclusions) & collections.keys()
     filters = and_filter(*(not_in_collection(name) for name in sorted(excluded_names)))
-    matches = {video.ratingKey: video for video in ctx.search(filters=filters, reload=True)}
+    matches = {
+        video.ratingKey: video for video in ctx.search(filters=filters, reload=True) if keep is None or keep(video)
+    }
 
     collection = collections.get(title)
     if collection is not None and collection.smart:
+        if not replace_smart:
+            print(fail(f"'{title}' is a smart collection. Rename it first, so this can be a regular one."))
+            return 1
         locked_members = [video for video in collection.items() if LOCKED_COLLECTION in collection_titles(video)]
         if locked_members:
             print(fail(f"Cannot replace smart collection '{title}': it contains {len(locked_members)} locked videos."))
@@ -776,6 +843,19 @@ def sync_no_composition(args: argparse.Namespace) -> int:
         category_prefix=COMPOSITION_PREFIX,
         additional_exclusions={NON_SEXUAL_COLLECTION},
         dry_run=args.dry_run,
+    )
+
+
+def sync_single_writer_no_composition(args: argparse.Namespace) -> int:
+    ctx = build_context(args)
+    return _sync_missing_category_collection(
+        ctx,
+        title=args.collection,
+        category_prefix=COMPOSITION_PREFIX,
+        additional_exclusions={NON_SEXUAL_COLLECTION},
+        dry_run=args.dry_run,
+        keep=lambda video: len(getattr(video, "writers", None) or []) == 1,
+        replace_smart=False,
     )
 
 
@@ -1349,6 +1429,95 @@ def inventory_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reference_dir() -> Path:
+    """Where to read the writer reference files from."""
+    if configured := os.environ.get("PLEXADM_REFERENCE_DIR"):
+        return Path(configured)
+    # A directory holding only earlier exports must not hide the real writer files.
+    candidates = (Path("reference"), CHECKOUT_REFERENCE_DIR, INSTALLED_REFERENCE_DIR)
+    return next(
+        (path for path in candidates if all((path / name).is_file() for name in REQUIRED_WRITER_FILES)),
+        Path("reference"),
+    )
+
+
+def _output_dir() -> Path:
+    """Where exports and reports go. Never the installed directory, which isn't writable."""
+    if configured := os.environ.get("PLEXADM_REFERENCE_DIR"):
+        return Path(configured)
+    return next((path for path in (Path("reference"), CHECKOUT_REFERENCE_DIR) if path.is_dir()), Path("reference"))
+
+
+def _write_new_file(path: Path, content: str) -> Path:
+    """Write to `path`, or to a numbered sibling if it exists, and return the path used."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    candidate, number = path, 1
+    while True:
+        try:
+            with candidate.open("x", encoding="utf-8") as handle:
+                handle.write(content)
+            return candidate
+        except FileExistsError:
+            number += 1
+            candidate = path.with_name(f"{path.stem}-{number}{path.suffix}")
+
+
+def catalog_export(args: argparse.Namespace) -> int:
+    from plexadm.catalog import build_catalog, write_catalog
+
+    output = Path(args.output) if args.output else _output_dir() / DEFAULT_CATALOG_NAME
+    catalog = build_catalog(build_context(args))
+    write_catalog(catalog, output)
+    print(
+        ok(
+            f"Exported {len(catalog['videos'])} videos, {len(catalog['collections'])} collections and "
+            f"{len(catalog['writers'])} writers to {output}"
+        )
+    )
+    return 0
+
+
+def _default_title_rules() -> Path:
+    checkout = Path(__file__).resolve().parents[1] / "scripts" / "set_tags_based_on_title.sh"
+    return checkout if checkout.exists() else Path("/usr/local/bin/plexadm-scripts/set_tags_based_on_title.sh")
+
+
+def catalog_suggest(args: argparse.Namespace) -> int:
+    from plexadm.catalog import load_catalog
+    from plexadm.suggestion_report import build_report
+    from plexadm.suggestions import parse_title_exclusions, parse_title_rules
+
+    reference_dir = Path(args.reference_dir) if args.reference_dir else _reference_dir()
+    data_dir = Path(args.reference_dir) if args.reference_dir else _output_dir()
+    catalog = load_catalog(Path(args.input) if args.input else data_dir / DEFAULT_CATALOG_NAME)
+    rules_path = Path(args.title_rules) if args.title_rules else _default_title_rules()
+    rules_script = rules_path.read_text(encoding="utf-8")
+    other_hair = {
+        name: read_writer_file(reference_dir / name) for name in OTHER_HAIR_FILES if (reference_dir / name).exists()
+    }
+    report, counts = build_report(
+        catalog,
+        trans_reference=read_writer_file(reference_dir / REQUIRED_WRITER_FILES[0]),
+        redhead_reference=read_writer_file(reference_dir / REQUIRED_WRITER_FILES[1]),
+        other_hair_references=other_hair,
+        title_rules=parse_title_rules(rules_script),
+        title_exclusions=parse_title_exclusions(rules_script),
+        min_members=args.min_members,
+    )
+    if args.output:
+        output = Path(args.output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(report, encoding="utf-8")
+    else:
+        # A new file each run, so a report being reviewed or annotated is never overwritten.
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        output = _write_new_file(data_dir / f"taxonomy_suggestions_{stamp}.md", report)
+    for name, count in counts.items():
+        print(info(f"{name}: {count}"))
+    print(ok(f"Suggestion report written to {output}"))
+    return 0
+
+
 def _filters_reference_collection(node: Any, target_key: str) -> bool:
     """Recursively check whether a smart collection's parsed filter tree (as returned by
     plexapi's `Collection.filters()`) contains a "collection" condition matching target_key,
@@ -1894,6 +2063,7 @@ def build_parser() -> argparse.ArgumentParser:
     _build_library_commands(sub)
     _build_stash_commands(sub)
     _build_inventory_commands(sub)
+    _build_catalog_commands(sub)
     _build_completion_commands(sub)
 
     _attach_dynamic_completers(parser)
@@ -2331,6 +2501,30 @@ def _build_collection_commands(sub: Any) -> None:
     add_solo_parser.add_argument("file", metavar="FILE", help="Path to a writer-list file (one name per line).")
     set_func(add_solo_parser, add_solo)
 
+    add_exclusive = _make_sub(
+        collection_sub,
+        "add-exclusive-writers",
+        help="Add videos whose two or more writers are all listed in FILE to COLLECTION. Never removes.",
+        description=(
+            "Read writer names from FILE (one per line) and add every video that credits two or more writers,\n"
+            "all of them listed, to COLLECTION, creating it if needed. Nothing is ever removed, so videos added\n"
+            "by hand stay. Videos in the LOCKED collection are skipped, and COLLECTION must not be smart.\n"
+            "Run it after anything that tags hair colors when using --hair-color."
+        ),
+        epilog=(
+            "Example:\n  plexadm collection add-exclusive-writers '01: Theme: Redhead Exclusive' "
+            "/usr/local/share/plexadm/reference/writers_redhead.txt --hair-color Red"
+        ),
+    )
+    add_exclusive.add_argument("collection", metavar="COLLECTION", help="Target collection name.")
+    add_exclusive.add_argument("file", metavar="FILE", help="Path to a writer-list file (one name per line).")
+    add_exclusive.add_argument(
+        "--hair-color",
+        metavar="COLOR",
+        help="Also skip videos tagged with any '01: Hair:' collection other than '01: Hair: COLOR'.",
+    )
+    set_func(add_exclusive, add_exclusive_writers)
+
     copy = _make_sub(
         collection_sub,
         "copy",
@@ -2507,6 +2701,28 @@ def _build_collection_commands(sub: Any) -> None:
         help=f"Target collection name (default: '{NO_COMPOSITION_REVIEW_COLLECTION}').",
     )
     set_func(sync_no_composition_parser, sync_no_composition)
+
+    sync_single_writer_parser = _make_sub(
+        collection_sub,
+        "sync-single-writer-no-composition",
+        help=f"Keep COLLECTION in sync with one-writer videos that have no composition "
+        f"(default: '{SINGLE_WRITER_COLLECTION}').",
+        description=(
+            "Add videos that credit exactly one writer, belong to no collection whose name starts with "
+            f"'01: Composition:' and are not in '{NON_SEXUAL_COLLECTION}'. Remove videos that no longer match. "
+            "COLLECTION is a regular collection, because a smart filter cannot count writers, and a smart "
+            "collection of that name is left alone. Videos in the LOCKED collection are never changed."
+        ),
+        epilog="Example:\n  plexadm collection sync-single-writer-no-composition",
+    )
+    sync_single_writer_parser.add_argument(
+        "collection",
+        nargs="?",
+        default=SINGLE_WRITER_COLLECTION,
+        metavar="COLLECTION",
+        help=f"Target collection name (default: '{SINGLE_WRITER_COLLECTION}').",
+    )
+    set_func(sync_single_writer_parser, sync_single_writer_no_composition)
 
     sync_no_hair_color_parser = _make_sub(
         collection_sub,
@@ -3645,6 +3861,84 @@ def _build_inventory_commands(sub: Any) -> None:
         help="Skip cross-checking the plexadm-audit trail; just report raw changes.",
     )
     set_func(diff_parser, inventory_diff)
+
+
+def _build_catalog_commands(sub: Any) -> None:
+    catalog_parser = _make_sub(
+        sub,
+        "catalog",
+        help="Export the library to JSON and build taxonomy suggestion reports from it.",
+        description=(
+            "Read-only. 'export' writes every video with its writer and collection ids to one\n"
+            "JSON file; 'suggest' analyses that file, without contacting Plex, and writes a\n"
+            "markdown report of suggested changes for you to review. Neither changes Plex or\n"
+            "any reference file. Both files contain real writer names: keep them out of git."
+        ),
+        epilog="Examples:\n  plexadm catalog export\n  plexadm catalog suggest",
+    )
+    catalog_sub = _add_subparsers(catalog_parser, dest="catalog_command", title="catalog subcommands")
+
+    export_parser = _make_sub(
+        catalog_sub,
+        "export",
+        help="Write every video with its writer and collection ids to a JSON file.",
+        description=(
+            "Write one JSON file holding every video (rating key, titles, studio, writers with\n"
+            "ids, collection tags with ids, file paths), every collection (rating key, tag id,\n"
+            "smart flag, filter) and every writer (id, video count). Takes about a minute."
+        ),
+        epilog="Example:\n  plexadm catalog export --output /tmp/library.json",
+    )
+    export_parser.add_argument(
+        "--output",
+        metavar="PATH",
+        help=f"Where to write the JSON (default: {DEFAULT_CATALOG_NAME} in PLEXADM_REFERENCE_DIR, else reference/).",
+    )
+    set_func(export_parser, catalog_export)
+
+    suggest_parser = _make_sub(
+        catalog_sub,
+        "suggest",
+        help="Write a markdown report of taxonomy suggestions from an export (no Plex access).",
+        description=(
+            "Analyse an export and write a new markdown report suggesting: Trans MTF and redhead\n"
+            "writers missing from the reference files (and an audit of the redhead file), videos\n"
+            "for a redhead-exclusive collection, title patterns for popular '01:' collections,\n"
+            "videos with writers but no composition, and more title-check terms. Changes nothing."
+        ),
+        epilog="Example:\n  plexadm catalog suggest",
+    )
+    suggest_parser.add_argument(
+        "--input",
+        metavar="PATH",
+        help=f"Export to analyse (default: {DEFAULT_CATALOG_NAME} in the reference directory).",
+    )
+    suggest_parser.add_argument(
+        "--output",
+        metavar="PATH",
+        help="Report path (default: taxonomy_suggestions_<timestamp>.md in the reference directory).",
+    )
+    suggest_parser.add_argument(
+        "--reference-dir",
+        metavar="PATH",
+        help=(
+            "Directory for the writer files, export and report (default: PLEXADM_REFERENCE_DIR, else reference/; "
+            f"writer files fall back to {INSTALLED_REFERENCE_DIR})."
+        ),
+    )
+    suggest_parser.add_argument(
+        "--title-rules",
+        metavar="PATH",
+        help="Script whose add-search patterns are already covered (default: set_tags_based_on_title.sh).",
+    )
+    suggest_parser.add_argument(
+        "--min-members",
+        type=int,
+        default=50,
+        metavar="N",
+        help="Only suggest title patterns for '01:' collections with at least N videos (default: 50).",
+    )
+    set_func(suggest_parser, catalog_suggest)
 
 
 def main(argv: list[str] | None = None) -> int:
