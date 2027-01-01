@@ -83,7 +83,9 @@ from plexadm.progress import progress_prefix
 from plexadm.stash_reconcile import reconcile as stash_reconcile
 from plexadm.stash_sync_tags import sync_tags as stash_sync_tags
 from plexadm.writers import (
+    HAIR_PREFIX,
     all_listed_co_writers,
+    has_other_hair_color,
     missing_title_writers,
     read_writer_file,
     replace_writer_in_title,
@@ -98,7 +100,7 @@ NO_COMPOSITION_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}No Composition"
 NO_HAIR_COLOR_REVIEW_COLLECTION = f"{MISC_REVIEW_PREFIX}No Hair Color"
 NO_HAIR_COLOR_INDIE_COLLECTION = f"{NO_HAIR_COLOR_REVIEW_COLLECTION} (Indie)"
 NON_SEXUAL_COLLECTION = "01: Category: Non-Sexual"
-HAIR_COLOR_PREFIX = "01: Hair:"
+HAIR_COLOR_PREFIX = HAIR_PREFIX
 PPV_COLLECTION = "01: Category: PPV"
 PPV_FILENAME_PATTERN = "*- PPV *"
 SOLO_COLLECTION = composition_collection("Solo")
@@ -349,6 +351,7 @@ def add_exclusive_writers(args: argparse.Namespace) -> int:
         video
         for video in ctx.search(filters=filters, reload=True)
         if all_listed_co_writers((str(writer) for writer in video.writers), writers)
+        and not (args.hair_color and has_other_hair_color(collection_titles(video), args.hair_color))
     ]
     for index, video in enumerate(results, 1):
         print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{args.collection}'"))
@@ -2505,15 +2508,21 @@ def _build_collection_commands(sub: Any) -> None:
         description=(
             "Read writer names from FILE (one per line) and add every video that credits two or more writers,\n"
             "all of them listed, to COLLECTION, creating it if needed. Nothing is ever removed, so videos added\n"
-            "by hand stay. Videos in the LOCKED collection are skipped, and COLLECTION must not be smart."
+            "by hand stay. Videos in the LOCKED collection are skipped, and COLLECTION must not be smart.\n"
+            "Run it after anything that tags hair colors when using --hair-color."
         ),
         epilog=(
             "Example:\n  plexadm collection add-exclusive-writers '01: Theme: Redhead Exclusive' "
-            "/usr/local/share/plexadm/reference/writers_redhead.txt"
+            "/usr/local/share/plexadm/reference/writers_redhead.txt --hair-color Red"
         ),
     )
     add_exclusive.add_argument("collection", metavar="COLLECTION", help="Target collection name.")
     add_exclusive.add_argument("file", metavar="FILE", help="Path to a writer-list file (one name per line).")
+    add_exclusive.add_argument(
+        "--hair-color",
+        metavar="COLOR",
+        help="Also skip videos tagged with any '01: Hair:' collection other than '01: Hair: COLOR'.",
+    )
     set_func(add_exclusive, add_exclusive_writers)
 
     copy = _make_sub(

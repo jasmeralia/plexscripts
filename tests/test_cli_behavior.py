@@ -1557,7 +1557,13 @@ class TestAddExclusiveWriters:
     TARGET = "01: Theme: Redhead Exclusive"
 
     def _run(
-        self, tmp_path: Path, collections: list[SimpleNamespace], videos: list[SimpleNamespace], names: str
+        self,
+        tmp_path: Path,
+        collections: list[SimpleNamespace],
+        videos: list[SimpleNamespace],
+        names: str,
+        *,
+        hair_color: str | None = None,
     ) -> tuple[int, MagicMock, MagicMock, MagicMock, MagicMock]:
         writer_file = tmp_path / "writers.txt"
         writer_file.write_text(names, encoding="utf-8")
@@ -1570,7 +1576,9 @@ class TestAddExclusiveWriters:
             patch.object(cli, "create_collection", return_value=1) as create_collection,
             patch.object(cli, "remove_items") as remove_items,
         ):
-            code = cli.add_exclusive_writers(_args(collection=self.TARGET, file=str(writer_file)))
+            code = cli.add_exclusive_writers(
+                _args(collection=self.TARGET, file=str(writer_file), hair_color=hair_color)
+            )
         return code, ctx, add_items, create_collection, remove_items
 
     def test_adds_only_videos_whose_several_writers_are_all_listed(self, tmp_path: Path) -> None:
@@ -1593,6 +1601,22 @@ class TestAddExclusiveWriters:
         filters = ctx.search.call_args.kwargs["filters"]["and"]
         assert {"collection!": cli.LOCKED_COLLECTION} in filters
         assert {"collection!": self.TARGET} in filters
+
+    def test_hair_color_skips_videos_tagged_with_any_other_hair_color(self, tmp_path: Path) -> None:
+        target = SimpleNamespace(title=self.TARGET, smart=False)
+        writers = ["One", "Two"]
+        red = _video("Red", writers=writers, collections=["01: Hair: Red"])
+        untagged = _video("Untagged", writers=writers)
+        blonde = _video("Blonde", writers=writers, collections=["01: Hair: Red", "01: Hair: Blonde"])
+        unknown = _video("Unknown", writers=writers, collections=["01: Hair: Unknown"])
+
+        code, _, add_items, _, remove_items = self._run(
+            tmp_path, [target], [red, untagged, blonde, unknown], "One\nTwo\n", hair_color="Red"
+        )
+
+        assert code == 0
+        add_items.assert_called_once_with(target, [red, untagged], dry_run=False)
+        remove_items.assert_not_called()
 
     def test_creates_the_collection_when_it_does_not_exist(self, tmp_path: Path) -> None:
         both = _video("Both", writers=["One", "Two"])

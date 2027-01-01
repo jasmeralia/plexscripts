@@ -257,9 +257,13 @@ def test_mass_process_keeps_the_single_writer_and_redhead_exclusive_collections(
         "add-exclusive-writers",
         "01: Theme: Redhead Exclusive",
         f"{tmp_path}/writers_redhead.txt",
+        "--hair-color",
+        "Red",
     ]
     single = ["collection", "sync-single-writer-no-composition"]
     assert calls.count(exclusive) == 1
     # Compositions added by the Stash backfill must be in place before the review is synced.
     backfill = next(index for index, call in enumerate(calls) if call[:2] == ["stash", "backfill-tags"])
     assert calls.index(single) > backfill
+    # It only ever adds, so every step that can tag a hair color has to have run already.
+    assert calls.index(exclusive) > backfill

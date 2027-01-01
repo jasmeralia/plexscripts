@@ -185,6 +185,21 @@ class TestRedheadExclusive:
         assert [v.rating_key for v in result.confirmed] == [1]
         assert [v.rating_key for v in result.if_candidates_accepted] == [6]
 
+    def test_another_hair_color_on_the_video_disqualifies_it(self) -> None:
+        videos = _videos(
+            ("red", ["Red One", "Red Two"], [RED]),
+            ("untagged", ["Red One", "Red Two"], []),
+            ("blonde", ["Red One", "Red Two"], [RED, BLONDE]),
+            ("unknown", ["Red One", "Red Two"], ["01: Hair: Unknown"]),
+            ("would qualify", ["Red One", "Candidate"], [BLONDE]),
+        )
+
+        result = suggestions.find_redhead_exclusive(videos, ["Red One", "Red Two"], ["Candidate"])
+
+        assert [v.rating_key for v in result.confirmed] == [1, 2]
+        assert [v.rating_key for v in result.other_hair] == [3, 4]
+        assert result.if_candidates_accepted == []
+
     def test_a_placeholder_in_the_reference_file_is_still_not_a_redhead(self) -> None:
         videos = _videos(("a", ["Red One", "TBD"], [RED]), ("b", ["Red One", "Unknown"], [RED]))
 

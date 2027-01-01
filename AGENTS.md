@@ -90,7 +90,8 @@ pattern with spaces does not make it match whole words.
 count is only what the "single writer" and "multiple writers" rules are about.
 
 `01: Theme: Redhead Exclusive` is add-only (`collection add-exclusive-writers`), so hand-added
-videos survive. `70: Single Writer without Composition` is a regular collection kept by
+videos survive. It takes videos whose writers are all listed redheads and that carry no `01: Hair:`
+tag other than Red, so `mass_process.sh` runs it after every step that can tag hair. `70: Single Writer without Composition` is a regular collection kept by
 `collection sync-single-writer-no-composition`; `... (TBD)` is a separate smart collection. Section
 listings cut writer lists to two names, so reload a video before testing all of its writers.
 

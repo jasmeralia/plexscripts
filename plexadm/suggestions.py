@@ -18,10 +18,15 @@ from urllib.parse import parse_qsl
 
 from plexadm.comp_review import COMPOSITION_PREFIX, composition_collection
 from plexadm.plex import LOCKED_COLLECTION
-from plexadm.writers import PLACEHOLDER_WRITERS, all_listed_co_writers, normalize_title
+from plexadm.writers import (
+    HAIR_PREFIX,
+    PLACEHOLDER_WRITERS,
+    all_listed_co_writers,
+    has_other_hair_color,
+    normalize_title,
+)
 
 TRANS_COLLECTION = "01: Attributes: Trans MTF"
-HAIR_PREFIX = "01: Hair:"
 RED_HAIR = "01: Hair: Red"
 REDHEAD_EXCLUSIVE = "01: Theme: Redhead Exclusive"
 NON_SEXUAL = "01: Category: Non-Sexual"
@@ -302,23 +307,26 @@ def audit_redheads(videos: list[Video], reference: Iterable[str]) -> RedheadAudi
 class RedheadExclusive:
     confirmed: list[Video]
     if_candidates_accepted: list[Video]
+    other_hair: list[Video]  # every writer listed, but another hair color is tagged
 
 
 def find_redhead_exclusive(
     videos: list[Video], reference: Iterable[str], candidates: Iterable[str]
 ) -> RedheadExclusive:
-    """Videos with two or more writers who are all redheads. A TBD writer is never one."""
+    """Videos with two or more writers who are all redheads and no other hair color tagged.
+
+    A TBD writer is never a redhead.
+    """
     listed = _keys(reference)
     accepted = listed | _keys(candidates)
-    multiple = _unlocked(videos)
-    return RedheadExclusive(
-        confirmed=[video for video in multiple if all_listed_co_writers(video.writers, listed)],
-        if_candidates_accepted=[
-            video
-            for video in multiple
-            if all_listed_co_writers(video.writers, accepted) and not all_listed_co_writers(video.writers, listed)
-        ],
-    )
+    result = RedheadExclusive([], [], [])
+    for video in _unlocked(videos):
+        other_hair = has_other_hair_color(video.collections, "Red")
+        if all_listed_co_writers(video.writers, listed):
+            (result.other_hair if other_hair else result.confirmed).append(video)
+        elif not other_hair and all_listed_co_writers(video.writers, accepted):
+            result.if_candidates_accepted.append(video)
+    return result
 
 
 # --- Videos without a composition --------------------------------------------------------------

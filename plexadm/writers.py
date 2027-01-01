@@ -6,6 +6,7 @@ from typing import Any
 
 # Titles credit these when the writer is not known; they are never a particular person.
 PLACEHOLDER_WRITERS = frozenset({"tbd", "unknown"})
+HAIR_PREFIX = "01: Hair:"
 
 
 def normalize_title(title: str) -> str:
@@ -42,6 +43,12 @@ def all_listed_co_writers(names: Iterable[str], listed: Iterable[str]) -> bool:
     writers = {name.strip().casefold() for name in names}
     allowed = {name.strip().casefold() for name in listed} - PLACEHOLDER_WRITERS
     return len(writers) > 1 and writers <= allowed
+
+
+def has_other_hair_color(collections: Iterable[str], color: str) -> bool:
+    """Whether any '01: Hair:' tag names something other than `color`, 'Unknown' included."""
+    wanted = f"{HAIR_PREFIX} {color}".casefold()
+    return any(title.startswith(HAIR_PREFIX) and title.casefold() != wanted for title in collections)
 
 
 def missing_title_writers(video: Any) -> list[str]:

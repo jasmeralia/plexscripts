@@ -188,7 +188,7 @@ report on each run:
 | --- | --- |
 | Trans MTF | Writers on Trans MTF videos missing from `writers_trans_mtf.txt` with no female-only or mixed female/male composition (an empty composition doesn't count) |
 | Redheads | Writers missing from `writers_redhead.txt` (a different hair color on solo content rules one out), and an audit of the listed names |
-| Redhead Exclusive | Videos whose two or more writers are all listed redheads, and those that would join if the suggested names were listed |
+| Redhead Exclusive | Videos whose two or more writers are all listed redheads with no other hair color tagged, those that would join if the suggested names were listed, and those a hair tag leaves out |
 | Title patterns | Additions to `set_tags_based_on_title.sh` for regular `01:` collections (`--min-members`, default 50) |
 | No composition | Videos with multiple writers, or one writer, and no composition |
 | Title checks | Further title terms for `77: Misc Review: No Composition Title Checks` |
@@ -568,13 +568,17 @@ plexadm collection add-solo reference/writers_solo.txt
 Add videos that credit two or more writers who are all in a file:
 
 ```bash
-plexadm collection add-exclusive-writers "01: Theme: Redhead Exclusive" reference/writers_redhead.txt
+plexadm collection add-exclusive-writers "01: Theme: Redhead Exclusive" \
+  reference/writers_redhead.txt --hair-color Red
 ```
 
-It creates the regular collection when needed and only ever adds, so videos added by hand stay. It
+`--hair-color Red` also skips videos tagged with any `01: Hair:` collection other than Red,
+`Unknown` included. The command creates the regular collection when needed and only ever adds, so
+videos added by hand stay, and a member that stops qualifying stays until removed by hand. It
 refuses a smart collection, never changes `99: LOCKED` videos, and never counts `TBD` or `Unknown`
-as listed. `set_tags_based_on_writers.sh`, and so `mass_process.sh`, runs it. As a `01:` collection,
-`stash reconcile` also pushes it to Stash as the tag `Theme: Redhead Exclusive`.
+as a listed writer. `mass_process.sh` runs it after the Stash backfill, so hair tags are in place
+first. As a `01:` collection, `stash reconcile` also pushes it to Stash as the tag
+`Theme: Redhead Exclusive`.
 
 ### Copy Between Collections
 

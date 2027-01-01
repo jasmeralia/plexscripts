@@ -104,6 +104,11 @@ if [ "$USE_STASH" -eq 1 ]; then
   copy_collections
 fi
 
+# Videos with several writers, all listed redheads, and no other hair color. It only ever adds, so
+# that hand-added videos stay; it therefore runs after every step that can tag a hair color.
+date; time "$PLEXADM" collection add-exclusive-writers '01: Theme: Redhead Exclusive' \
+  "${REFERENCE_DIR}/writers_redhead.txt" --hair-color Red
+
 # Flag likely-mistagged '01: Activity: Lesbian' members for review
 date; time "$PLEXADM" collection sync-lesbian-single-writer
 

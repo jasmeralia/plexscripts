@@ -198,31 +198,38 @@ def _exclusive_section(result: s.RedheadExclusive) -> list[str]:
                 video.rating_key,
                 video.title,
                 ", ".join(sorted(c.removeprefix(s.COMPOSITION_PREFIX) for c in video.compositions)),
-                _counter(s.other_colors([video])),
+                ", ".join(sorted(h for h in video.collections if h.startswith(s.HAIR_PREFIX) and h != s.RED_HAIR)),
             ]
 
     female_only = [v for v in result.confirmed if s.FEMALE_ONLY in v.compositions]
     other_genders = [v for v in result.confirmed if not v.compositions & {s.SOLO, s.FEMALE_ONLY}]
     unclassified = sum(1 for v in other_genders if not v.compositions)
-    headers = ["Rating key", "Title", "Composition", "Other hair colors tagged"]
+    headers = ["Rating key", "Title", "Composition"]
+    plain = [row[:3] for row in rows(result.confirmed)]
+    if_accepted = [row[:3] for row in rows(result.if_candidates_accepted)]
     return [
         f"## 3. `{s.REDHEAD_EXCLUSIVE}`",
         "",
-        "Videos with two or more writers who are all in `writers_redhead.txt`. "
-        "`collection add-exclusive-writers` adds these and never removes, so videos added by hand stay. Videos "
-        "that depend on a suggested redhead stay out until the name is in the file.",
+        "Videos with two or more writers who are all in `writers_redhead.txt` and no `01: Hair:` tag other than "
+        "Red. `collection add-exclusive-writers` adds these and never removes, so videos added by hand stay. "
+        "Videos that depend on a suggested redhead stay out until the name is in the file.",
         "",
         f"The smart collections built on it would hold: **{len(female_only)}** for "
         f"`00A: 150 Exclusively Redhead Lesbians` (plus Female Only), and **{len(other_genders)}** for "
         f"`00A: Exclusively Redheads with other Genders` (not Solo, not Female Only). {unclassified} of the latter "
         "have no composition at all, so that filter also picks up unclassified videos.",
         "",
-        "### All writers listed",
+        "### Qualifying",
         "",
-        *_table(headers, rows(result.confirmed)),
+        *_table(headers, plain),
         "### Also qualifying if the suggested redheads above are accepted",
         "",
-        *_table(headers, rows(result.if_candidates_accepted)),
+        *_table(headers, if_accepted),
+        "### Left out: all writers listed, but another hair color is tagged",
+        "",
+        "Either the tag is wrong or one of the listed writers is not a redhead.",
+        "",
+        *_table([*headers, "Other hair tags"], rows(result.other_hair)),
     ]
 
 
