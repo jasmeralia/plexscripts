@@ -1417,12 +1417,13 @@ def _default_title_rules() -> Path:
 def catalog_suggest(args: argparse.Namespace) -> int:
     from plexadm.catalog import load_catalog
     from plexadm.suggestion_report import build_report
-    from plexadm.suggestions import parse_title_rules
+    from plexadm.suggestions import parse_title_exclusions, parse_title_rules
 
     reference_dir = Path(args.reference_dir) if args.reference_dir else _reference_dir()
     data_dir = Path(args.reference_dir) if args.reference_dir else _output_dir()
     catalog = load_catalog(Path(args.input) if args.input else data_dir / DEFAULT_CATALOG_NAME)
     rules_path = Path(args.title_rules) if args.title_rules else _default_title_rules()
+    rules_script = rules_path.read_text(encoding="utf-8")
     other_hair = {
         name: read_writer_file(reference_dir / name) for name in OTHER_HAIR_FILES if (reference_dir / name).exists()
     }
@@ -1431,7 +1432,8 @@ def catalog_suggest(args: argparse.Namespace) -> int:
         trans_reference=read_writer_file(reference_dir / REQUIRED_WRITER_FILES[0]),
         redhead_reference=read_writer_file(reference_dir / REQUIRED_WRITER_FILES[1]),
         other_hair_references=other_hair,
-        title_rules=parse_title_rules(rules_path.read_text(encoding="utf-8")),
+        title_rules=parse_title_rules(rules_script),
+        title_exclusions=parse_title_exclusions(rules_script),
         min_members=args.min_members,
     )
     if args.output:

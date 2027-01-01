@@ -223,6 +223,7 @@ def _title_section(
         "",
         f"Regular `01:` collections with at least {min_members} unlocked videos. {PLEX_MATCHING} 'Precision' is the "
         "share of matching videos already in the collection; the rest are what the pattern would add. "
+        "New videos leave out those an existing rule's `--exclude-collection` options would skip. "
         f"`01: Attributes:` collections only get name variants, and a pattern must add at least {s.MIN_NEW_VIDEOS} "
         "videos. Read the examples before accepting one, and check that no pattern is a performer's name: the script "
         "is in git.",
@@ -350,6 +351,7 @@ def build_report(
     redhead_reference: list[str],
     other_hair_references: dict[str, list[str]],
     title_rules: dict[str, list[str]],
+    title_exclusions: dict[str, s.Exclusions],
     min_members: int = s.DEFAULT_MIN_MEMBERS,
 ) -> tuple[str, dict[str, int]]:
     """The markdown report and its headline counts."""
@@ -365,7 +367,9 @@ def build_report(
         for c in catalog["collections"]
         if not c.get("smart") and c["title"].startswith("01:") and c["title"] not in LOCK_BYPASS_COLLECTIONS
     ]
-    patterns = s.suggest_title_patterns(videos, popular, title_rules, min_members=min_members)
+    patterns = s.suggest_title_patterns(
+        videos, popular, title_rules, exclusions=title_exclusions, min_members=min_members
+    )
     terms = next(
         (
             s.title_filter_terms(c.get("filter_uri") or "")

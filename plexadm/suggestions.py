@@ -342,14 +342,38 @@ def find_without_composition(videos: list[Video]) -> WithoutComposition:
 # --- Title patterns ----------------------------------------------------------------------------
 
 
-def parse_title_rules(script: str) -> dict[str, list[str]]:
-    """The patterns each `collection add-search` line of a shell script already searches for."""
-    rules: dict[str, list[str]] = {}
+# Collections, and collection prefixes, whose videos a rule never adds.
+Exclusions = tuple[frozenset[str], tuple[str, ...]]
+
+
+def _add_search_calls(script: str) -> Iterable[list[str]]:
+    """The arguments of each `collection add-search` line of a shell script."""
     for line in script.replace("\\\n", " ").splitlines():
         if "add-search" not in line or line.lstrip().startswith("#"):
             continue
         words = shlex.split(line, comments=True)
-        arguments = words[words.index("add-search") + 1 :]
+        yield words[words.index("add-search") + 1 :]
+
+
+def parse_title_exclusions(script: str) -> dict[str, Exclusions]:
+    exclusions: dict[str, Exclusions] = {}
+    for arguments in _add_search_calls(script):
+        options: dict[str, list[str]] = {"--exclude-collection": [], "--exclude-collection-prefix": []}
+        for option, value in zip(arguments, arguments[1:], strict=False):
+            if option in options:
+                options[option].append(value)
+        if any(options.values()):
+            exclusions[arguments[0]] = (
+                frozenset(options["--exclude-collection"]),
+                tuple(options["--exclude-collection-prefix"]),
+            )
+    return exclusions
+
+
+def parse_title_rules(script: str) -> dict[str, list[str]]:
+    """The patterns each `collection add-search` line of a shell script already searches for."""
+    rules: dict[str, list[str]] = {}
+    for arguments in _add_search_calls(script):
         patterns = rules.setdefault(arguments[0], [])
         for word in arguments[1:]:
             if word.startswith("--"):
@@ -476,6 +500,7 @@ def suggest_title_patterns(
     collections: Iterable[str],
     rules: dict[str, list[str]],
     *,
+    exclusions: dict[str, Exclusions] | None = None,
     min_members: int = DEFAULT_MIN_MEMBERS,
 ) -> dict[str, list[PatternSuggestion]]:
     """Title patterns that would add videos to popular collections, beyond what the rules match."""
@@ -487,6 +512,13 @@ def suggest_title_patterns(
             continue
         existing = rules.get(collection, [])
         covered: set[int] = set().union(*(index.matches(rule) for rule in existing))
+        # A pattern added to a rule inherits its exclusions, so those videos would not be added.
+        names, prefixes = (exclusions or {}).get(collection, (frozenset(), ()))
+        covered |= {
+            i
+            for i, video in enumerate(index.videos)
+            if video.collections & names or any(title.startswith(prefixes) for title in video.collections)
+        }
         found = []
         counts = Counter(phrase for i in members for phrase in index.phrases[i])
         for phrase, count in counts.items():

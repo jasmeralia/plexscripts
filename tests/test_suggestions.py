@@ -226,6 +226,16 @@ class TestTitleRules:
 
         assert rules == {"01: Prop: Oil": [" oil ", "oily"], "01: Composition: Solo": ["myself"]}
 
+    def test_reads_the_exclusions_of_a_rule(self) -> None:
+        script = (
+            '"$PLEXADM" collection add-search "01: Composition: Solo" "myself" '
+            '--exclude-collection-prefix "01: Composition:" --exclude-collection "01: Activity: Lesbian"\n'
+        )
+
+        assert suggestions.parse_title_exclusions(script) == {
+            "01: Composition: Solo": (frozenset({"01: Activity: Lesbian"}), ("01: Composition:",))
+        }
+
 
 def _many(count: int, title: str, collections: list[str], *, start: int = 0) -> list[tuple[Any, ...]]:
     return [
@@ -275,6 +285,18 @@ class TestTitleSuggestions:
 
         result = suggestions.suggest_title_patterns(
             videos, ["01: Theme: Massage"], {"01: Theme: Massage": ["massage", "table", "number"]}, min_members=5
+        )
+
+        assert result == {}
+
+    def test_does_not_count_videos_the_rule_would_exclude(self) -> None:
+        videos = _videos(
+            *_many(30, "Alone time", [SOLO]),
+            *_many(3, "Alone time", [MF], start=30),
+        )
+
+        result = suggestions.suggest_title_patterns(
+            videos, [SOLO], {}, exclusions={SOLO: (frozenset(), ("01: Composition:",))}, min_members=5
         )
 
         assert result == {}
