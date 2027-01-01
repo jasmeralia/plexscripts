@@ -8,6 +8,7 @@ detect drift and has no ids or collection definitions.
 from __future__ import annotations
 
 import json
+import tempfile
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -126,9 +127,16 @@ def build_catalog(ctx: PlexContext, *, batch_size: int = DEFAULT_BATCH_SIZE) -> 
 def write_catalog(catalog: dict[str, Any], path: Path) -> None:
     """Write atomically, so an interrupted export never leaves a truncated reference file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(f"{path.name}.partial")
-    partial.write_text(json.dumps(catalog, ensure_ascii=False, indent=1), encoding="utf-8")
-    partial.replace(path)
+    # Each run gets its own temporary file, so concurrent exports can't corrupt each other.
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, prefix=f"{path.name}.", suffix=".tmp", delete=False
+    ) as handle:
+        partial = Path(handle.name)
+    try:
+        partial.write_text(json.dumps(catalog, ensure_ascii=False, indent=1), encoding="utf-8")
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def load_catalog(path: Path) -> dict[str, Any]:

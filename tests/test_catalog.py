@@ -140,6 +140,24 @@ class TestCatalogFiles:
         assert load_catalog(path) == catalog
         assert list(path.parent.iterdir()) == [path]
 
+    def test_uses_its_own_temporary_file(self, tmp_path: Path) -> None:
+        # Another export's half-written file must not be truncated or renamed into place.
+        path = tmp_path / "out" / "export.json"
+        path.parent.mkdir()
+        other = path.with_name("export.json.partial")
+        other.write_text("another run", encoding="utf-8")
+
+        write_catalog(build_catalog(_ctx(VIDEO_XML)), path)
+
+        assert other.read_text(encoding="utf-8") == "another run"
+        assert sorted(entry.name for entry in path.parent.iterdir()) == ["export.json", "export.json.partial"]
+
+    def test_removes_the_temporary_file_when_writing_fails(self, tmp_path: Path) -> None:
+        with pytest.raises(TypeError):
+            write_catalog({"videos": object()}, tmp_path / "out" / "export.json")
+
+        assert list((tmp_path / "out").iterdir()) == []
+
     def test_rejects_an_unknown_schema_version(self, tmp_path: Path) -> None:
         path = tmp_path / "export.json"
         path.write_text(json.dumps({"schema_version": 99}), encoding="utf-8")

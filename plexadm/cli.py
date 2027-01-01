@@ -98,6 +98,7 @@ SOLO_COLLECTION = composition_collection("Solo")
 DEFAULT_CATALOG_NAME = "library_export.json"
 CHECKOUT_REFERENCE_DIR = Path(__file__).resolve().parents[1] / "reference"
 INSTALLED_REFERENCE_DIR = Path("/usr/local/share/plexadm/reference")
+REQUIRED_WRITER_FILES = ("writers_trans_mtf.txt", "writers_redhead.txt")
 OTHER_HAIR_FILES = (
     "writers_black_hair.txt",
     "writers_blonde.txt",
@@ -1360,24 +1361,23 @@ def inventory_diff(args: argparse.Namespace) -> int:
     return 0
 
 
-def _existing_checkout_reference_dir() -> Path | None:
-    return next((path for path in (Path("reference"), CHECKOUT_REFERENCE_DIR) if path.is_dir()), None)
-
-
 def _reference_dir() -> Path:
     """Where to read the writer reference files from."""
     if configured := os.environ.get("PLEXADM_REFERENCE_DIR"):
         return Path(configured)
-    if found := _existing_checkout_reference_dir():
-        return found
-    return INSTALLED_REFERENCE_DIR if INSTALLED_REFERENCE_DIR.is_dir() else Path("reference")
+    # A directory holding only earlier exports must not hide the real writer files.
+    candidates = (Path("reference"), CHECKOUT_REFERENCE_DIR, INSTALLED_REFERENCE_DIR)
+    return next(
+        (path for path in candidates if all((path / name).is_file() for name in REQUIRED_WRITER_FILES)),
+        Path("reference"),
+    )
 
 
 def _output_dir() -> Path:
     """Where exports and reports go. Never the installed directory, which isn't writable."""
     if configured := os.environ.get("PLEXADM_REFERENCE_DIR"):
         return Path(configured)
-    return _existing_checkout_reference_dir() or Path("reference")
+    return next((path for path in (Path("reference"), CHECKOUT_REFERENCE_DIR) if path.is_dir()), Path("reference"))
 
 
 def _write_new_file(path: Path, content: str) -> Path:
@@ -1428,8 +1428,8 @@ def catalog_suggest(args: argparse.Namespace) -> int:
     }
     report, counts = build_report(
         catalog,
-        trans_reference=read_writer_file(reference_dir / "writers_trans_mtf.txt"),
-        redhead_reference=read_writer_file(reference_dir / "writers_redhead.txt"),
+        trans_reference=read_writer_file(reference_dir / REQUIRED_WRITER_FILES[0]),
+        redhead_reference=read_writer_file(reference_dir / REQUIRED_WRITER_FILES[1]),
         other_hair_references=other_hair,
         title_rules=parse_title_rules(rules_path.read_text(encoding="utf-8")),
         min_members=args.min_members,

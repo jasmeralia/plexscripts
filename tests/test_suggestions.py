@@ -380,12 +380,32 @@ class TestSuggestCommand:
         assert "writers_trans_mtf.txt" in capsys.readouterr().out
 
 
+def _reference_files(directory: Path) -> Path:
+    directory.mkdir()
+    for name in ("writers_trans_mtf.txt", "writers_redhead.txt"):
+        (directory / name).write_text("", encoding="utf-8")
+    return directory
+
+
 class TestReferenceDirectories:
     def test_reads_installed_reference_files_outside_a_checkout(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        installed = tmp_path / "share"
-        installed.mkdir()
+        installed = _reference_files(tmp_path / "share")
+        monkeypatch.delenv("PLEXADM_REFERENCE_DIR", raising=False)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(cli, "CHECKOUT_REFERENCE_DIR", tmp_path / "no-checkout")
+        monkeypatch.setattr(cli, "INSTALLED_REFERENCE_DIR", installed)
+
+        assert cli._reference_dir() == installed
+        assert cli._output_dir() == Path("reference")
+
+    def test_an_output_only_directory_does_not_hide_the_writer_files(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        installed = _reference_files(tmp_path / "share")
+        (tmp_path / "reference").mkdir()
+        (tmp_path / "reference" / "library_export.json").write_text("{}", encoding="utf-8")
         monkeypatch.delenv("PLEXADM_REFERENCE_DIR", raising=False)
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(cli, "CHECKOUT_REFERENCE_DIR", tmp_path / "no-checkout")
