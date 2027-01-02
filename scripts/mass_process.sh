@@ -115,6 +115,7 @@ date; time "$PLEXADM" collection sync-lesbian-single-writer
 # Keep missing-composition and missing-hair-color review collections current after taxonomy backfill.
 date; time "$PLEXADM" collection sync-no-composition
 date; time "$PLEXADM" collection sync-single-writer-no-composition
+date; time "$PLEXADM" collection sync-multi-writer-no-composition
 date; time "$PLEXADM" collection sync-no-hair-color
 
 # Flag sexual, non-female-only videos with no Cumshot-collection membership for review

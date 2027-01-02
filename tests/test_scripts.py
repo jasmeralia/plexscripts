@@ -267,3 +267,16 @@ def test_mass_process_keeps_the_single_writer_and_redhead_exclusive_collections(
     assert calls.index(single) > backfill
     # It only ever adds, so every step that can tag a hair color has to have run already.
     assert calls.index(exclusive) > backfill
+
+
+@pytest.mark.parametrize("args", [(), ("--no-stash",)])
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_mass_process_syncs_the_multi_writer_collection_next_to_the_single_writer_one(
+    tmp_path: Path, args: tuple[str, ...], dry_run: bool
+) -> None:
+    calls = _run("mass_process.sh", tmp_path, *args, dry_run=dry_run)
+
+    single = ["collection", "sync-single-writer-no-composition"]
+    multi = ["collection", "sync-multi-writer-no-composition"]
+    assert calls.count(multi) == 1
+    assert calls.index(multi) == calls.index(single) + 1

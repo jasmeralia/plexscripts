@@ -100,7 +100,9 @@ count is only what the "single writer" and "multiple writers" rules are about.
 `01: Theme: Redhead Exclusive` is add-only (`collection add-exclusive-writers`), so hand-added
 videos survive. It takes videos whose writers are all listed redheads and that carry no `01: Hair:`
 tag other than Red, so `mass_process.sh` runs it after every step that can tag hair. `70: Single Writer without Composition` is a regular collection kept by
-`collection sync-single-writer-no-composition`; `... (TBD)` is a separate smart collection. Section
+`collection sync-single-writer-no-composition`; `... (TBD)` is a separate smart collection.
+`70: Multi Writer without Composition` is its two-or-more-writers twin
+(`collection sync-multi-writer-no-composition`); keep the two in step. Section
 listings cut writer lists to two names, so reload a video before testing all of its writers.
 
 ## Running Scripts

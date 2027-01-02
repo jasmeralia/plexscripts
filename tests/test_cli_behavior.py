@@ -674,6 +674,60 @@ class TestCollectionHandlers:
         create_collection.assert_not_called()
         assert "Rename it first" in capsys.readouterr().out
 
+    def test_sync_multi_writer_no_composition_holds_only_videos_with_two_or_more_writers(self) -> None:
+        stale = _video("Stale", writers=["A"])
+        target = SimpleNamespace(title=cli.MULTI_WRITER_COLLECTION, smart=False, items=MagicMock(return_value=[stale]))
+        single = _video("Single", writers=["A"])
+        pair = _video("Pair", writers=["A", "B"])
+        trio = _video("Trio", writers=["A", "B", "C"])
+        nobody = _video("Nobody")
+        ctx = MagicMock()
+        ctx.section.collections.return_value = [
+            SimpleNamespace(title="01: Composition: Solo"),
+            SimpleNamespace(title=cli.NON_SEXUAL_COLLECTION),
+            target,
+        ]
+        ctx.search.return_value = [single, pair, trio, nobody]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "add_items", return_value=2) as add_items,
+            patch.object(cli, "remove_items", return_value=1) as remove_items,
+            patch.object(cli, "sort_collection_by_title"),
+        ):
+            assert cli.sync_multi_writer_no_composition(_args(collection=cli.MULTI_WRITER_COLLECTION)) == 0
+
+        ctx.search.assert_called_once_with(
+            filters={
+                "and": [
+                    {"collection!": "01: Category: Non-Sexual"},
+                    {"collection!": "01: Composition: Solo"},
+                ]
+            },
+            reload=True,
+        )
+        add_items.assert_called_once_with(target, [pair, trio], dry_run=False)
+        remove_items.assert_called_once_with(target, [stale], dry_run=False)
+
+    def test_sync_multi_writer_no_composition_never_replaces_a_smart_collection(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        smart = SimpleNamespace(title=cli.MULTI_WRITER_COLLECTION, smart=True, items=MagicMock(return_value=[]))
+        ctx = MagicMock()
+        ctx.section.collections.return_value = [smart]
+        ctx.search.return_value = [_video("Pair", writers=["A", "B"])]
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "delete_collection") as delete_collection,
+            patch.object(cli, "create_collection") as create_collection,
+        ):
+            assert cli.sync_multi_writer_no_composition(_args(collection=cli.MULTI_WRITER_COLLECTION)) == 1
+
+        delete_collection.assert_not_called()
+        create_collection.assert_not_called()
+        assert "Rename it first" in capsys.readouterr().out
+
     def test_sync_no_hair_color_points_indie_smart_collection_at_manual_base(self) -> None:
         base = SimpleNamespace(
             title=cli.NO_HAIR_COLOR_REVIEW_COLLECTION,

@@ -431,6 +431,10 @@ class TestSuggestCommand:
         assert "New Redhead" in report
         assert "Title \\| with pipe" in report
         assert "smart collection" in report
+        assert (
+            "`70: Multi Writer without Composition` does not exist yet. "
+            "`collection sync-multi-writer-no-composition` keeps it current." in report
+        )
 
     def test_fails_when_a_reference_file_is_missing(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         export = tmp_path / "export.json"

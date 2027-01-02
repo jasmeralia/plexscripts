@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 from plexadm import suggestions as s
-from plexadm.comp_review import SINGLE_WRITER_COLLECTION
+from plexadm.comp_review import MULTI_WRITER_COLLECTION, SINGLE_WRITER_COLLECTION
 from plexadm.plex import LOCK_BYPASS_COLLECTIONS
 
 EXAMPLES = 3
@@ -448,7 +448,13 @@ def build_report(
         *_exclusive_section(exclusive),
         *_title_section(patterns, title_rules, min_members),
         *_composition_gap_section(
-            catalog, 5, s.MULTIPLE_WRITER_COLLECTION, gaps.multiple, "A", "Multiple writers, no composition"
+            catalog,
+            5,
+            MULTI_WRITER_COLLECTION,
+            gaps.multiple,
+            "A",
+            "Multiple writers, no composition",
+            kept_by="collection sync-multi-writer-no-composition",
         ),
         *_composition_gap_section(
             catalog,
