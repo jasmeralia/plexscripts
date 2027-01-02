@@ -1167,8 +1167,8 @@ class TestSmartCollectionsAndInventory:
 
 class TestCollectionMaintenance:
     def test_retarget_writer_ppv_updates_only_simple_matching_smart_collection(self) -> None:
-        old = MagicMock(title="Old PPV")
-        new = MagicMock(title="New PPV")
+        old = MagicMock(title="Old PPV", smart=False)
+        new = MagicMock(title="New PPV", smart=False)
         item = _video("Writer A - Example")
         old.items.return_value = [item]
         simple = MagicMock(title="Writer A Picks", smart=True)

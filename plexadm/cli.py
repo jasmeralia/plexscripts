@@ -115,6 +115,8 @@ OTHER_HAIR_FILES = (
     "writers_brunette.txt",
 )
 DEFAULT_SHORT_VIDEO_MAX_DURATION_MS = 90_000
+# A Plex filter field matching on collections, with or without an operator ("collection!").
+_COLLECTION_FILTER_FIELD = re.compile(r"(?:movie\.)?collection[!<>=&]*")
 
 WOWGIRLS_ALIASES = {
     "Bella Spark": "Bella Spark aka Emma White",
@@ -245,9 +247,43 @@ def without_comp_conflicts(videos: list[Any], target: str, config_path: str | No
     return kept
 
 
+def _target_collection(ctx: PlexContext, name: str) -> Any:
+    """Look up a collection whose members are about to change, which rules out a smart one."""
+    collection = ctx.collection(name)
+    if getattr(collection, "smart", False):
+        raise ValueError(f"'{collection.title}' is a smart collection: videos cannot be added to or removed from it.")
+    return collection
+
+
+def _collection_filter_values(node: Any) -> Iterator[str]:
+    """Yield every collection named anywhere in a Plex filter tree."""
+    if isinstance(node, list):
+        for item in node:
+            yield from _collection_filter_values(item)
+    elif isinstance(node, dict):
+        for field, value in node.items():
+            if _COLLECTION_FILTER_FIELD.fullmatch(field):
+                yield from (str(item) for item in (value if isinstance(value, list) else [value]))
+            else:
+                yield from _collection_filter_values(value)
+
+
+def _reject_smart_collection_filters(section: Any, filters: dict[str, Any]) -> None:
+    """Fail on a hand-written filter naming a smart collection, which would silently match nothing."""
+    names = {name.lower(): name for name in _collection_filter_values(filters)}
+    if not names:
+        return
+    for collection in section.collections():
+        if collection.smart and str(collection.title).lower() in names:
+            raise ValueError(
+                f"Cannot filter on '{collection.title}': it is a smart collection, and Plex filters "
+                "only match regular collections."
+            )
+
+
 def add_matching_titles(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     matches = []
     matched_count = 0
     for video in ctx.all_videos():
@@ -268,15 +304,29 @@ def add_matching_titles(args: argparse.Namespace) -> int:
 
 def add_search_results(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     patterns = args.pattern if isinstance(args.pattern, list) else [args.pattern]
     pattern_filters = [title_contains(pattern) for pattern in patterns]
     title_filter = pattern_filters[0] if len(pattern_filters) == 1 else or_filter(*pattern_filters)
-    exclusions = [not_in_collection(name) for name in args.exclude_collection or []]
+    prefixes = tuple(args.exclude_collection_prefix or [])
+    # A `collection!` filter cannot exclude a smart collection, and a video's tags never list one,
+    # so the members of the excluded smart collections are dropped here instead. Looking each name
+    # up also stops a misspelled one from silently excluding nothing.
+    exclusions, smart_excluded = [], []
+    for name in args.exclude_collection or []:
+        excluded = ctx.collection(name)
+        if getattr(excluded, "smart", False):
+            smart_excluded.append(excluded)
+        else:
+            exclusions.append(not_in_collection(name))
+    if prefixes:
+        smart_excluded += [c for c in ctx.section.collections() if c.smart and str(c.title).startswith(prefixes)]
+    smart_members = {video.ratingKey for excluded in smart_excluded for video in excluded.items()}
     filters = and_filter(not_in_collection(collection.title), title_filter, *exclusions)
     print(info(f"Search filters: {filters}"))
     results = ctx.search(filters=filters, reload=True)
-    prefixes = tuple(args.exclude_collection_prefix or [])
+    if smart_members:
+        results = [video for video in results if video.ratingKey not in smart_members]
     if prefixes:
         # Plex's smart-filter DSL matches one specific collection at a time, not a text prefix -
         # there's no "collection! " filter that works across a whole family at once, so this has
@@ -294,7 +344,7 @@ def add_search_results(args: argparse.Namespace) -> int:
 
 def add_writer_matches(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     matches = []
     matched_count = 0
     for video in ctx.all_videos():
@@ -312,7 +362,7 @@ def add_writer_matches(args: argparse.Namespace) -> int:
 
 def add_writers_file(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     writers = read_writer_file(args.file)
     filters = and_filter(not_in_collection(collection.title), not_in_collection(LOCKED_COLLECTION), writer_any(writers))
     print(info(f"Search filters: {filters}"))
@@ -396,9 +446,14 @@ def add_solo(args: argparse.Namespace) -> int:
 def copy_collection(args: argparse.Namespace) -> int:
     ctx = build_context(args)
     source = ctx.collection(args.source)
-    target = ctx.collection(args.target)
-    filters = and_filter(in_collection(source.title), not_in_collection(target.title))
-    results = ctx.search(filters=filters, reload=True)
+    target = _target_collection(ctx, args.target)
+    if getattr(source, "smart", False):
+        # A `collection` filter only matches stored memberships, and a smart collection has none.
+        present = {video.ratingKey for video in target.items()}
+        results = [reload_if_partial(video) for video in source.items() if video.ratingKey not in present]
+    else:
+        filters = and_filter(in_collection(source.title), not_in_collection(target.title))
+        results = ctx.search(filters=filters, reload=True)
     for index, video in enumerate(results, 1):
         print(warn(f"{progress_prefix(index, len(results))}'{video.title}' needs to be added to '{target.title}'"))
     added = add_items(target, results, dry_run=args.dry_run)
@@ -408,7 +463,7 @@ def copy_collection(args: argparse.Namespace) -> int:
 
 def copy_studio(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    target = ctx.collection(args.collection)
+    target = _target_collection(ctx, args.collection)
     filters = and_filter({"studio": args.studio}, not_in_collection(target.title))
     results = without_comp_conflicts(ctx.search(filters=filters, reload=True), str(target.title), args.config)
     for index, video in enumerate(results, 1):
@@ -466,7 +521,7 @@ def add_studio_headcount(args: argparse.Namespace) -> int:
 
 def remove_matching_titles(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     matches = []
     for video in ctx.all_videos():
         if video_matches_text(video, args.pattern):
@@ -481,13 +536,14 @@ def remove_matching_titles(args: argparse.Namespace) -> int:
 
 def add_duration_collection(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     max_duration_ms = args.max_duration_ms
     min_duration_ms = args.min_duration_ms
     if max_duration_ms is None and min_duration_ms is None:
         # Neither bound given: preserve add-short's original behavior (short videos only).
         max_duration_ms = DEFAULT_SHORT_VIDEO_MAX_DURATION_MS
     extra_filters = json.loads(args.filters) if args.filters else {}
+    _reject_smart_collection_filters(ctx.section, extra_filters)
     parts: list[dict[str, Any]] = []
     if max_duration_ms is not None:
         parts.append({"duration<<": max_duration_ms})
@@ -505,7 +561,7 @@ def add_duration_collection(args: argparse.Namespace) -> int:
 
 def add_orgy_collection(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     results = ctx.search(filters=not_in_collection(collection.title), reload=True)
     matches = []
     for video in results:
@@ -520,7 +576,7 @@ def add_orgy_collection(args: argparse.Namespace) -> int:
 
 def add_vertical_collection(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     results = ctx.search(filters=not_in_collection(collection.title), reload=True)
     matches = []
     for video in results:
@@ -537,7 +593,7 @@ def add_vertical_collection(args: argparse.Namespace) -> int:
 
 def sync_unrated(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     to_add = ctx.search(filters=and_filter(unrated(), not_in_collection(collection.title)), reload=True)
     to_remove = ctx.search(filters=and_filter(rated(), {"collection=": collection.title}), reload=True)
     for video in to_add:
@@ -553,7 +609,7 @@ def sync_unrated(args: argparse.Namespace) -> int:
 
 def sync_no_studio(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     to_add = ctx.search(studio__exact="", sort="titleSort", reload=True)
     to_add = [video for video in to_add if not has_collection(video, collection.title)]
     # Plex's advanced dict-filter syntax ("studio!": "") silently returns zero results for this
@@ -588,7 +644,7 @@ def add_ppv(args: argparse.Namespace) -> int:
     convention. Removing on filename-mismatch alone was flagging real PPV videos for removal,
     so this only ever adds, never removes."""
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     to_add = ctx.search(filters=not_in_collection(collection.title), reload=True)
     to_add = [video for video in to_add if _matches_ppv_filename(video)]
     for video in to_add:
@@ -652,7 +708,7 @@ def sync_lesbian_single_writer(args: argparse.Namespace) -> int:
     a review/cataloging collection only: it never touches '01: Activity: Lesbian'
     membership itself."""
     ctx = build_context(args)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     lesbian_members = ctx.search(filters=in_collection(LESBIAN_COLLECTION), reload=True)
     matches = [video for video in lesbian_members if len(getattr(video, "writers", None) or []) == 1]
     match_keys = {video.ratingKey for video in matches}
@@ -698,7 +754,7 @@ def sync_cumshot_absent(args: argparse.Namespace) -> int:
     collection membership itself."""
     ctx = build_context(args)
     excluded_names = _cumshot_absent_exclusion_names(ctx.section)
-    collection = ctx.collection(args.collection)
+    collection = _target_collection(ctx, args.collection)
     exclusion_filters = [not_in_collection(name) for name in sorted(excluded_names)]
     to_add = ctx.search(filters=and_filter(*exclusion_filters, not_in_collection(collection.title)), reload=True)
     current_members = ctx.search(filters=in_collection(collection.title), reload=True)
@@ -1533,8 +1589,8 @@ def _filters_reference_collection(node: Any, target_key: str) -> bool:
 
 def retarget_writer_ppv(args: argparse.Namespace) -> int:
     ctx = build_context(args)
-    old = ctx.collection(args.old_collection)
-    new = ctx.collection(args.new_collection)
+    old = _target_collection(ctx, args.old_collection)
+    new = _target_collection(ctx, args.new_collection)
 
     # Resolve OLD's smart-filter ID before mutating anything below. Plex stops offering an
     # empty collection as a "collection" filter choice at all - confirmed live: emptying "01:
@@ -1592,6 +1648,7 @@ def clone_smart_collection(args: argparse.Namespace) -> int:
     spec = source.filters()
     conditions = spec.get("filters", {})
     extra = json.loads(args.add_filter)
+    _reject_smart_collection_filters(ctx.section, extra)
     combined = and_filter(conditions, extra) if conditions else extra
     print(info(f"Cloning '{source.title}' -> '{args.target}' with extra filter {extra}"))
     create_smart_collection(
