@@ -818,6 +818,16 @@ the target must be a regular collection; unlike the two commands above, this one
 smart collection of that name. The smart collection that only finds `TBD` writers is
 `70: Single Writer without Composition (TBD)`.
 
+Likewise, `70: Multi Writer without Composition` holds the videos that credit two or more writers,
+have no `01: Composition:` collection and are not Non-Sexual:
+
+```bash
+plexadm collection sync-multi-writer-no-composition
+```
+
+It behaves as the single-writer command does. Videos that credit no writer are in neither
+collection.
+
 ## Composition and Activity Taxonomy
 
 `01: Composition:` collections say who is in a scene. `01: Activity: Lesbian` says there is

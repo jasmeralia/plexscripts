@@ -185,6 +185,14 @@ class TestSmartFixedNameTarget:
 
         ctx.search.assert_not_called()
 
+    def test_multi_writer_review_fails_before_searching(self) -> None:
+        ctx = _ctx(_collection("70: Example Review", smart=True))
+
+        with patch.object(cli, "build_context", return_value=ctx):
+            assert cli.sync_multi_writer_no_composition(_args(collection="70: Example Review")) == 1
+
+        ctx.search.assert_not_called()
+
 
 class TestAddSearchExclusions:
     def _search(self, ctx: MagicMock, **overrides: object) -> MagicMock:

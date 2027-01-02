@@ -24,6 +24,7 @@ from plexadm.comp_review import (
     COMPOSITIONS,
     FFF_ORGY_REVIEW_COLLECTION,
     LESBIAN_COLLECTION,
+    MULTI_WRITER_COLLECTION,
     SINGLE_WRITER_COLLECTION,
     composition_collection,
     conflict_pairs,
@@ -905,7 +906,8 @@ def sync_no_composition(args: argparse.Namespace) -> int:
     )
 
 
-def sync_single_writer_no_composition(args: argparse.Namespace) -> int:
+def _sync_writer_count_no_composition(args: argparse.Namespace, wanted: Callable[[int], bool]) -> int:
+    """Keep a review collection of uncomposed videos whose writer count satisfies `wanted`."""
     ctx = build_context(args)
     return _sync_missing_category_collection(
         ctx,
@@ -913,9 +915,17 @@ def sync_single_writer_no_composition(args: argparse.Namespace) -> int:
         category_prefix=COMPOSITION_PREFIX,
         additional_exclusions={NON_SEXUAL_COLLECTION},
         dry_run=args.dry_run,
-        keep=lambda video: len(getattr(video, "writers", None) or []) == 1,
+        keep=lambda video: wanted(len(getattr(video, "writers", None) or [])),
         replace_smart=False,
     )
+
+
+def sync_single_writer_no_composition(args: argparse.Namespace) -> int:
+    return _sync_writer_count_no_composition(args, lambda count: count == 1)
+
+
+def sync_multi_writer_no_composition(args: argparse.Namespace) -> int:
+    return _sync_writer_count_no_composition(args, lambda count: count >= 2)
 
 
 def sync_no_hair_color(args: argparse.Namespace) -> int:
@@ -2785,6 +2795,28 @@ def _build_collection_commands(sub: Any) -> None:
         help=f"Target collection name (default: '{SINGLE_WRITER_COLLECTION}').",
     )
     set_func(sync_single_writer_parser, sync_single_writer_no_composition)
+
+    sync_multi_writer_parser = _make_sub(
+        collection_sub,
+        "sync-multi-writer-no-composition",
+        help=f"Keep COLLECTION in sync with videos of two or more writers that have no composition "
+        f"(default: '{MULTI_WRITER_COLLECTION}').",
+        description=(
+            "Add videos that credit two or more writers, belong to no collection whose name starts with "
+            f"'01: Composition:' and are not in '{NON_SEXUAL_COLLECTION}'. Remove videos that no longer match. "
+            "COLLECTION is a regular collection, because a smart filter cannot count writers, and a smart "
+            "collection of that name is left alone. Videos in the LOCKED collection are never changed."
+        ),
+        epilog="Example:\n  plexadm collection sync-multi-writer-no-composition",
+    )
+    sync_multi_writer_parser.add_argument(
+        "collection",
+        nargs="?",
+        default=MULTI_WRITER_COLLECTION,
+        metavar="COLLECTION",
+        help=f"Target collection name (default: '{MULTI_WRITER_COLLECTION}').",
+    )
+    set_func(sync_multi_writer_parser, sync_multi_writer_no_composition)
 
     sync_no_hair_color_parser = _make_sub(
         collection_sub,

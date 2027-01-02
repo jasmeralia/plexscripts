@@ -33,7 +33,6 @@ NON_SEXUAL = "01: Category: Non-Sexual"
 FEMALE_ONLY = composition_collection("Female Only")
 SOLO = composition_collection("Solo")
 TITLE_CHECKS_COLLECTION = "77: Misc Review: No Composition Title Checks"
-MULTIPLE_WRITER_COLLECTION = "70: Multiple Writers without Composition"
 
 # Female-only or mixed female/male content. Orgy and Twosome say nothing about who is in them.
 TRANS_DISQUALIFYING = frozenset(
