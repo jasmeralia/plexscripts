@@ -38,6 +38,14 @@ the women only and every scene adds one man, so fewer than two writers is a data
 that error to stop `mass_process.sh` and be the last thing in its output; keep it that way. Stash tags are only ever added by `stash reconcile`, so a tag for a membership removed
 in Plex stays in Stash. `collection copy` is deliberately unguarded.
 
+## Smart collections in Plex filters
+
+A `collection` filter matches stored memberships only, so one naming a smart collection silently
+matches (or excludes) nothing, and a video's `collections` never lists it. Before filtering on a
+user-supplied collection, check `.smart`: read members with `items()`, or refuse
+(`_reject_smart_collection_filters` in `plexadm/cli.py`). Look up a collection that a command will
+add to or remove from with `_target_collection`, which rejects a smart one.
+
 ## Orphaned empty collections
 
 Plex eventually deletes the database tag behind an emptied regular collection and then answers every

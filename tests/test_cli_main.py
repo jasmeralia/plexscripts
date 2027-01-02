@@ -221,6 +221,7 @@ class TestSyncNoStudio:
         # no-studio collection indefinitely because of this - sync_no_studio always reported "0 removed".
         collection = MagicMock()
         collection.title = "75: NO STUDIO"
+        collection.smart = False
         stale_member = MagicMock(title="Has A Studio Now")
 
         ctx = MagicMock()
@@ -246,7 +247,7 @@ class TestSyncNoStudio:
 
 class TestAddDurationCollection:
     def test_defaults_to_short_video_bound_when_no_bounds_given(self) -> None:
-        collection = MagicMock(title="01: Category: Short Videos")
+        collection = MagicMock(title="01: Category: Short Videos", smart=False)
         ctx = MagicMock()
         ctx.collection.return_value = collection
         ctx.search.return_value = []
@@ -270,7 +271,7 @@ class TestAddDurationCollection:
     def test_min_only_does_not_apply_the_short_video_default(self) -> None:
         # Real risk: silently keeping the old 90s default max bound alongside an explicit
         # --min-duration-ms would make min > max, so the query would always return nothing.
-        collection = MagicMock(title="77: Misc Review: Indie Long No Livestream")
+        collection = MagicMock(title="77: Misc Review: Indie Long No Livestream", smart=False)
         ctx = MagicMock()
         ctx.collection.return_value = collection
         ctx.search.return_value = []
@@ -292,7 +293,7 @@ class TestAddDurationCollection:
         assert not any("duration<<" in part for part in used)
 
     def test_ad_hoc_filters_json_is_and_combined_with_the_duration_bound(self) -> None:
-        collection = MagicMock(title="77: Misc Review: Indie Long No Livestream")
+        collection = MagicMock(title="77: Misc Review: Indie Long No Livestream", smart=False)
         ctx = MagicMock()
         ctx.collection.return_value = collection
         ctx.search.return_value = []
@@ -454,7 +455,7 @@ class TestSyncSmartCollections:
 
 class TestAddSearchResults:
     def test_multiple_patterns_are_or_combined_in_one_search(self) -> None:
-        collection = MagicMock(title="Target")
+        collection = MagicMock(title="Target", smart=False)
         ctx = MagicMock()
         ctx.collection.return_value = collection
         first = MagicMock(title="First")
@@ -488,7 +489,7 @@ class TestAddSearchResults:
         assert args.pattern == ["alpha", "beta"]
 
     def test_exclude_collection_adds_plex_side_filters(self) -> None:
-        collection = MagicMock(title="01: Composition: Solo")
+        collection = MagicMock(title="01: Composition: Solo", smart=False)
         ctx = MagicMock()
         ctx.collection.return_value = collection
         ctx.search.return_value = []
@@ -513,7 +514,7 @@ class TestAddSearchResults:
         # '01: Composition: MF Only' to Solo - Plex's filter DSL can only exclude one exact
         # collection at a time, so a whole-family exclusion has to happen after the search,
         # against each video's already-reloaded collection list.
-        collection = MagicMock(title="01: Composition: Solo")
+        collection = MagicMock(title="01: Composition: Solo", smart=False)
         mf_only_video = MagicMock(title="Serika - Want Him All To Myself", collections=["01: Composition: MF Only"])
         clean_video = MagicMock(title="Someone - By Myself", collections=[])
 
@@ -545,7 +546,7 @@ class TestAddPpv:
         # whose files had since been renamed away from the raw platform export naming (e.g. to
         # a cleaner descriptive title), even though the content itself was still PPV. Fixed to
         # be add-only - a filename no longer matching never removes an existing member.
-        collection = MagicMock(title="01: Category: PPV")
+        collection = MagicMock(title="01: Category: PPV", smart=False)
         matching = MagicMock(
             title="Some Writer - PPV - 123456_789012_2020-01-01",
             locations=["/media/Some Writer - PPV - 123456_789012_2020-01-01.mp4"],
@@ -581,7 +582,7 @@ class TestAddWritersFile:
         has_gangbang = MagicMock(title="Gangbang", writers=["Writer A"], collections=["01: Composition: Gangbang"])
         multi_writer = MagicMock(title="Multi Writer", writers=["Writer A", "Writer B"], collections=[])
         has_lesbian = MagicMock(title="Lesbian", writers=["Writer A"], collections=["01: Activity: Lesbian"])
-        collection = MagicMock(title="01: Composition: Solo")
+        collection = MagicMock(title="01: Composition: Solo", smart=False)
         ctx = MagicMock()
         ctx.collection.return_value = collection
         ctx.search.return_value = [solo, has_mmf, has_mf_only, has_orgy, has_gangbang, has_lesbian, multi_writer]
@@ -600,7 +601,7 @@ class TestAddWritersFile:
         # Real bug found live: a listed Solo performer co-starring in someone else's scene
         # got that multi-writer scene tagged Solo too, since add-writers only checks whether
         # any listed writer matches, not how many writers the video has in total.
-        collection = MagicMock(title="01: Composition: Solo")
+        collection = MagicMock(title="01: Composition: Solo", smart=False)
         solo_video = MagicMock(title="00 Rin - Eve", writers=["00 Rin"])
         multi_writer_video = MagicMock(title="00 Rin, Nixy - Second Breakfast #2", writers=["00 Rin", "Nixy"])
 
@@ -626,7 +627,7 @@ class TestAddWritersFile:
         mock_add_items.assert_called_once_with(collection, [solo_video], dry_run=False)
 
     def test_single_writer_only_false_keeps_multi_writer_matches(self) -> None:
-        collection = MagicMock(title="01: Attributes: Asian")
+        collection = MagicMock(title="01: Attributes: Asian", smart=False)
         multi_writer_video = MagicMock(title="Writer A, Writer B - Scene", writers=["Writer A", "Writer B"])
 
         ctx = MagicMock()
@@ -660,8 +661,8 @@ class TestRetargetWriterPpv:
         # The fix resolves the key first, while OLD still has members.
         call_order: list[str] = []
 
-        old = MagicMock(title="01: Rin PPV")
-        new = MagicMock(title="01: Category: PPV")
+        old = MagicMock(title="01: Rin PPV", smart=False)
+        new = MagicMock(title="01: Category: PPV", smart=False)
         video = MagicMock(title="00 Rin - Example", collections=[])
         old.items.return_value = [video]
 

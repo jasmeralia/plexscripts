@@ -588,7 +588,22 @@ Copy membership from one collection to another:
 plexadm collection copy "01: Category: Deepthroat" "01: Category: Blowjob"
 ```
 
-Only videos not already in the target collection are added.
+Only videos not already in the target collection are added. The source can be a regular or a smart
+collection; for a smart one, the videos its filter matches at that moment are copied.
+
+### Smart Collections In Commands
+
+A smart collection is a saved filter: videos cannot be added to or removed from it, and a Plex
+`collection` filter that names one matches nothing. So:
+
+- A command that would change the members of a smart collection (`copy` and `copy-studio` targets,
+  the `add-*`, `sync-*` and `remove-title` commands, both sides of the writer PPV retarget) fails
+  with an error. The exceptions are `sync-no-composition` and `sync-no-hair-color`, which replace a
+  smart target with a regular collection, as described under their own sections.
+- `add-search --exclude-collection` and `--exclude-collection-prefix` skip the members of smart
+  collections too. An `--exclude-collection` name that does not exist is an error.
+- `add-duration --filters` and `smart-collections clone --add-filter` refuse a filter naming a smart
+  collection.
 
 ### Copy Studio To Collection
 
