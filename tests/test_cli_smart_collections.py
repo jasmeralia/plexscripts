@@ -155,18 +155,35 @@ class TestSmartFixedNameTarget:
 
         ctx.search.assert_not_called()
 
-    def test_review_sync_fails_in_a_dry_run_too(self) -> None:
-        review = _collection(cli.FFF_ORGY_REVIEW_COLLECTION, smart=True)
-        ctx = _ctx(review)
+    @pytest.mark.parametrize(
+        ("handler", "target", "sources"),
+        [
+            (cli.sync_fff_orgy_review, cli.FFF_ORGY_REVIEW_COLLECTION, ("FFF+", "Orgy")),
+            (cli.sync_comp_conflicts, cli.ALL_CONFLICTS_COLLECTION, ("Solo", "FFM")),
+        ],
+    )
+    def test_review_sync_fails_before_reading_its_sources(
+        self, handler: Callable[[argparse.Namespace], int], target: str, sources: tuple[str, str]
+    ) -> None:
+        members = [_collection(cli.composition_collection(name)) for name in sources]
+        ctx = _ctx(_collection(target, smart=True), *members)
 
         with (
             patch.object(cli, "build_context", return_value=ctx),
-            patch.object(cli, "sort_collection_by_title") as sort,
             pytest.raises(ValueError, match="is a smart collection"),
         ):
-            cli.sync_fff_orgy_review(_args(dry_run=True))
+            handler(_args(dry_run=True))
 
-        sort.assert_not_called()
+        for source in members:
+            source.items.assert_not_called()
+
+    def test_single_writer_review_fails_before_searching(self) -> None:
+        ctx = _ctx(_collection("70: Example Review", smart=True))
+
+        with patch.object(cli, "build_context", return_value=ctx):
+            assert cli.sync_single_writer_no_composition(_args(collection="70: Example Review")) == 1
+
+        ctx.search.assert_not_called()
 
 
 class TestAddSearchExclusions:

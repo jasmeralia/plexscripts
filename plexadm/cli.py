@@ -797,7 +797,6 @@ def _sync_review_collection(
         added = create_collection(ctx.section, title=title, items=ordered, dry_run=dry_run) if ordered else 0
         print(info(f"{added} videos added to new collection '{title}'.{note}"))
         return
-    _require_regular(collection)
     sort_collection_by_title(collection, dry_run=dry_run)
     current = {video.ratingKey: video for video in collection.items()}
     to_add = [video for video in ordered if video.ratingKey not in current]
@@ -826,6 +825,10 @@ def _sync_missing_category_collection(
     `keep` narrows the videos further, for conditions a Plex filter cannot express.
     """
     collections = _collections_by_title(ctx.section)
+    collection = collections.get(title)
+    if collection is not None and collection.smart and not replace_smart:
+        print(fail(f"'{title}' is a smart collection. Rename it first, so this can be a regular one."))
+        return 1
     category_names = {name for name in collections if name.startswith(category_prefix)}
     excluded_names = (category_names | additional_exclusions) & collections.keys()
     filters = and_filter(*(not_in_collection(name) for name in sorted(excluded_names)))
@@ -833,11 +836,7 @@ def _sync_missing_category_collection(
         video.ratingKey: video for video in ctx.search(filters=filters, reload=True) if keep is None or keep(video)
     }
 
-    collection = collections.get(title)
     if collection is not None and collection.smart:
-        if not replace_smart:
-            print(fail(f"'{title}' is a smart collection. Rename it first, so this can be a regular one."))
-            return 1
         locked_members = [video for video in collection.items() if LOCKED_COLLECTION in collection_titles(video)]
         if locked_members:
             print(fail(f"Cannot replace smart collection '{title}': it contains {len(locked_members)} locked videos."))
@@ -942,6 +941,7 @@ def sync_comp_conflicts(args: argparse.Namespace) -> int:
     collections = _collections_by_title(ctx.section)
     pairs = conflict_pairs()
     sources = dict.fromkeys(title for pair in pairs for title in (pair.first, pair.second))
+    _require_regular(collections.get(ALL_CONFLICTS_COLLECTION))
     members = {title: _members(collections, title) for title in sources}
     matches = {
         key: members[pair.first][key] for pair in pairs for key in members[pair.first].keys() & members[pair.second]
@@ -955,6 +955,7 @@ def sync_fff_orgy_review(args: argparse.Namespace) -> int:
     unidentified performers, so those are not flagged."""
     ctx = build_context(args)
     collections = _collections_by_title(ctx.section)
+    _require_regular(collections.get(FFF_ORGY_REVIEW_COLLECTION))
     fff = _members(collections, composition_collection("FFF+"))
     orgy = _members(collections, composition_collection("Orgy"))
     matches = {}
