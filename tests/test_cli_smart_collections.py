@@ -125,6 +125,50 @@ class TestSmartTarget:
         ctx.all_videos.assert_not_called()
 
 
+class TestSmartFixedNameTarget:
+    """Commands whose target is a built-in collection name rather than an argument."""
+
+    def test_add_solo(self) -> None:
+        ctx = _ctx(_collection(cli.SOLO_COLLECTION, smart=True))
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "read_writer_file", return_value=["Example Writer"]),
+            pytest.raises(ValueError, match="is a smart collection"),
+        ):
+            cli.add_solo(_args(file="writers.txt"))
+
+        ctx.search.assert_not_called()
+
+    def test_add_studio_headcount(self) -> None:
+        targets = [
+            _collection(cli.composition_collection(name), smart=name == "Orgy")
+            for name in ("FFM", "FFFM", "Reverse Gangbang", "Orgy")
+        ]
+        ctx = _ctx(*targets)
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            pytest.raises(ValueError, match="is a smart collection"),
+        ):
+            cli.add_studio_headcount(_args(studio="Example Studio"))
+
+        ctx.search.assert_not_called()
+
+    def test_review_sync_fails_in_a_dry_run_too(self) -> None:
+        review = _collection(cli.FFF_ORGY_REVIEW_COLLECTION, smart=True)
+        ctx = _ctx(review)
+
+        with (
+            patch.object(cli, "build_context", return_value=ctx),
+            patch.object(cli, "sort_collection_by_title") as sort,
+            pytest.raises(ValueError, match="is a smart collection"),
+        ):
+            cli.sync_fff_orgy_review(_args(dry_run=True))
+
+        sort.assert_not_called()
+
+
 class TestAddSearchExclusions:
     def _search(self, ctx: MagicMock, **overrides: object) -> MagicMock:
         values: dict[str, object] = {

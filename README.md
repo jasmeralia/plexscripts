@@ -598,7 +598,8 @@ A smart collection is a saved filter: videos cannot be added to or removed from 
 
 - A command that would change the members of a smart collection (`copy` and `copy-studio` targets,
   the `add-*`, `sync-*` and `remove-title` commands, both sides of the writer PPV retarget) fails
-  with an error.
+  with an error. The exceptions are `sync-no-composition` and `sync-no-hair-color`, which replace a
+  smart target with a regular collection, as described under their own sections.
 - `add-search --exclude-collection` and `--exclude-collection-prefix` skip the members of smart
   collections too. An `--exclude-collection` name that does not exist is an error.
 - `add-duration --filters` and `smart-collections clone --add-filter` refuse a filter naming a smart

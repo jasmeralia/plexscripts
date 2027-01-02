@@ -582,7 +582,7 @@ class TestAddWritersFile:
         has_gangbang = MagicMock(title="Gangbang", writers=["Writer A"], collections=["01: Composition: Gangbang"])
         multi_writer = MagicMock(title="Multi Writer", writers=["Writer A", "Writer B"], collections=[])
         has_lesbian = MagicMock(title="Lesbian", writers=["Writer A"], collections=["01: Activity: Lesbian"])
-        collection = MagicMock(title="01: Composition: Solo")
+        collection = MagicMock(title="01: Composition: Solo", smart=False)
         ctx = MagicMock()
         ctx.collection.return_value = collection
         ctx.search.return_value = [solo, has_mmf, has_mf_only, has_orgy, has_gangbang, has_lesbian, multi_writer]

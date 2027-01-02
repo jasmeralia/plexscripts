@@ -249,7 +249,10 @@ def without_comp_conflicts(videos: list[Any], target: str, config_path: str | No
 
 def _target_collection(ctx: PlexContext, name: str) -> Any:
     """Look up a collection whose members are about to change, which rules out a smart one."""
-    collection = ctx.collection(name)
+    return _require_regular(ctx.collection(name))
+
+
+def _require_regular(collection: Any) -> Any:
     if getattr(collection, "smart", False):
         raise ValueError(f"'{collection.title}' is a smart collection: videos cannot be added to or removed from it.")
     return collection
@@ -418,7 +421,7 @@ def add_exclusive_writers(args: argparse.Namespace) -> int:
 def add_solo(args: argparse.Namespace) -> int:
     """Add listed solo writers only when no other composition, or Lesbian, is already assigned."""
     ctx = build_context(args)
-    collection = ctx.collection(SOLO_COLLECTION)
+    collection = _target_collection(ctx, SOLO_COLLECTION)
     writers = read_writer_file(args.file)
     filters = and_filter(
         not_in_collection(SOLO_COLLECTION),
@@ -489,9 +492,9 @@ def add_studio_headcount(args: argparse.Namespace) -> int:
     two writers is bad data: those videos get nothing, and the command fails once the rest are done.
     """
     ctx = build_context(args)
-    videos = ctx.search(filters={"studio": args.studio}, reload=True)
     pending: dict[str, list[Any]] = {name: [] for name in ("FFM", "FFFM", "Reverse Gangbang", "Orgy")}
-    collections = {name: ctx.collection(composition_collection(name)) for name in pending}
+    collections = {name: _target_collection(ctx, composition_collection(name)) for name in pending}
+    videos = ctx.search(filters={"studio": args.studio}, reload=True)
     unidentified, undercredited = [], []
     for video in videos:
         writers = [str(writer).strip() for writer in getattr(video, "writers", None) or []]
@@ -794,6 +797,7 @@ def _sync_review_collection(
         added = create_collection(ctx.section, title=title, items=ordered, dry_run=dry_run) if ordered else 0
         print(info(f"{added} videos added to new collection '{title}'.{note}"))
         return
+    _require_regular(collection)
     sort_collection_by_title(collection, dry_run=dry_run)
     current = {video.ratingKey: video for video in collection.items()}
     to_add = [video for video in ordered if video.ratingKey not in current]
